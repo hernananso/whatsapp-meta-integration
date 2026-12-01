@@ -1,7 +1,7 @@
 name: CRM tests
 on:
   push:
-    branches: [asesoramiento-multiusuario]
+    branches: [asesoramiento-multiusuario, crm-sesiones]
 permissions:
   contents: read
 jobs:

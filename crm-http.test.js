@@ -13,8 +13,17 @@ test("HTTP access boundaries",async()=>{
  const app=express();app.use(express.json());require("./crm-routes").register(app,db,store,env);
  const server=app.listen(0,"127.0.0.1");await new Promise(r=>server.once("listening",r));
  const base="http://127.0.0.1:"+server.address().port;
- const get=(route,user,body,origin="https://whatsapp-meta-integration-lzm9.onrender.com")=>fetch(base+route,{method:body?"POST":"GET",headers:{...(user?{Authorization:"Basic "+Buffer.from(user+":"+env["CRM_PASSWORD_"+user.toUpperCase()]).toString("base64")}:{}),...(body?{"Content-Type":"application/json",Origin:origin}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ const cookies={};
+ const origin="https://whatsapp-meta-integration-lzm9.onrender.com";
+ async function login(user,password){
+ const r=await fetch(base+"/crm/api/login",{method:"POST",headers:{"Content-Type":"application/json",Origin:origin},body:JSON.stringify({username:user,password})});
+ if(r.ok)cookies[user]=r.headers.get("set-cookie").split(";")[0];
+ return r;
+ }
+ const get=(route,user,body,source=origin)=>fetch(base+route,{redirect:"manual",method:body?"POST":"GET",headers:{...(user&&cookies[user]?{Cookie:cookies[user]}:{}),...(body?{"Content-Type":"application/json",Origin:source}:{})},...(body?{body:JSON.stringify(body)}:{})});
  try{
+ assert.equal((await login("asesor1","incorrect")).status,401);
+ for(const user of ["asesor1","asesor2","director"])assert.equal((await login(user,env["CRM_PASSWORD_"+user.toUpperCase()])).status,200);
  assert.equal((await get("/crm/api/conversations")).status,401);
  assert.equal((await (await get("/crm/api/conversations","asesor2")).json()).length,0);
  assert.equal((await get("/crm/api/history?phone="+phone,"asesor2")).status,400);
@@ -23,6 +32,10 @@ test("HTTP access boundaries",async()=>{
  assert.equal((await get("/crm/api/assign","asesor1",{phone,target:"asesor2"})).status,400);
  assert.equal((await get("/crm/api/assign","director",{phone,target:"asesor2"},"https://invalid.example")).status,403);
  assert.equal((await get("/crm/api/reply","asesor1",{phone,body:"test"})).status,400);
+ assert.equal((await get("/crm/api/logout","asesor1",{})).status,200);
+ assert.equal((await get("/crm/api/conversations","asesor1")).status,401);
+ assert.equal((await get("/crm","asesor1")).status,302);
+ assert.equal((await get("/crm/api/conversations","asesor2")).status,200);
  env.CRM_ENABLED="false";assert.equal((await get("/crm","director")).status,503);
  }finally{await new Promise(r=>server.close(r));db.close();}
 });
