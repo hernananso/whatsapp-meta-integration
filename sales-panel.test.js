@@ -17,7 +17,7 @@ test("panel controls and persistent optouts",async()=>{
  async function send(body,headers={}){
  const req={body,get:k=>({...{authorization:auth,origin:"https://whatsapp-meta-integration-lzm9.onrender.com"},...headers})[k],is:()=>true};
  const res={code:200,set(){return this},status(n){this.code=n;return this},sendStatus(n){this.code=n;return this},json(v){this.value=v;return this}};
- const [a,b]=routes["POST /ventas/send"];await a(req,res,()=>b(req,res));return res.code;
+ const [a,b]=routes["POST /asesoramiento/send"];await a(req,res,()=>b(req,res));return res.code;
  }
  const body={phone:"1112345678",proof:"Formulario autorizado de prueba",consent:true};
  assert.equal(await send(body,{authorization:""}),401);
