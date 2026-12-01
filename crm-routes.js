@@ -6,25 +6,43 @@ function register(app,db,store,env=process.env){
  const reply=createReply(db,env);
  const first=require("./crm-first-contact").createFirstContact(db,env);
  const origin="https://whatsapp-meta-integration-lzm9.onrender.com";
+ const crypto=require("node:crypto");
+ const sessions=new Map();
+ const ttl=8*60*60*1000;
  let failures=0,lockedUntil=0;
+ const token=req=>(req.get("cookie")||"").match(/(?:^|;\s*)crm_session=([a-f0-9]{64})(?:;|$)/)?.[1];
  function auth(req,res,next){
  res.set("Cache-Control","no-store");
  res.set("X-Content-Type-Options","nosniff");
  if(env.CRM_ENABLED!=="true")return res.sendStatus(503);
+ const key=token(req),session=sessions.get(key);
+ if(!session||session.expires<=Date.now()){sessions.delete(key);return req.path==="/crm"?res.redirect("/crm/login"):res.status(401).json({error:"Sesión vencida"});}
+ req.crmUser=session.user;next();
+ }
+ app.get("/crm/login",(req,res)=>{
+ if(env.CRM_ENABLED!=="true")return res.sendStatus(503);
+ res.set("Cache-Control","no-store");
+ res.set("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+ res.type("html").send('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>INEDU | Acceso</title><style>body{background:#eef2f7;font:16px system-ui;color:#123c76}main{max-width:380px;margin:12vh auto;background:white;padding:28px;border-radius:14px}label,input,button{display:block;width:100%;box-sizing:border-box;margin:10px 0}input,button{padding:12px;font:inherit}button{background:#123c76;color:white;border:0;border-radius:8px}</style><main><h1>INEDU · Asesoramiento</h1><form id="login"><label>Usuario<input id="u" autocomplete="username" required></label><label>Contraseña<input id="p" type="password" autocomplete="current-password" required></label><button>Ingresar</button><p id="notice" role="status"></p></form></main><script>document.getElementById("login").onsubmit=async e=>{e.preventDefault();try{const r=await fetch("/crm/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:document.getElementById("u").value,password:document.getElementById("p").value})});if(r.ok)location.replace("/crm");else document.getElementById("notice").textContent="Acceso no disponible. Revisá tus credenciales o intentá más tarde."}catch{document.getElementById("notice").textContent="Error de conexión"}}</script></html>');
+ });
+ app.post("/crm/api/login",write,(req,res)=>{
+ res.set("Cache-Control","no-store");
+ if(env.CRM_ENABLED!=="true")return res.sendStatus(503);
  if(Date.now()<lockedUntil)return res.sendStatus(429);
- const h=req.get("authorization")||"";
- let user=null;
- if(h.startsWith("Basic ")&&h.length<4096){
- const decoded=Buffer.from(h.slice(6),"base64").toString("utf8"),i=decoded.indexOf(":");
- if(i>0)user=authenticate(decoded.slice(0,i),decoded.slice(i+1),env);
- }
- if(!user){if(++failures>=10){lockedUntil=Date.now()+60000;failures=0;}res.set("WWW-Authenticate",'Basic realm="INEDU CRM"');return res.sendStatus(401);}
- failures=0;req.crmUser=user;next();
- }
+ const user=authenticate(req.body?.username,req.body?.password,env);
+ if(!user){if(++failures>=10){lockedUntil=Date.now()+60000;failures=0;}return res.sendStatus(401);}
+ failures=0;for(const [k,v] of sessions)if(v.expires<=Date.now())sessions.delete(k);
+ sessions.delete(token(req));if(sessions.size>=1000)return res.sendStatus(503);
+ const key=crypto.randomBytes(32).toString("hex");sessions.set(key,{user,expires:Date.now()+ttl});
+ res.cookie("crm_session",key,{httpOnly:true,secure:true,sameSite:"strict",path:"/crm",maxAge:ttl});res.json({ok:true});
+ });
+ app.post("/crm/api/logout",write,(req,res)=>{
+ sessions.delete(token(req));res.clearCookie("crm_session",{httpOnly:true,secure:true,sameSite:"strict",path:"/crm"});res.json({ok:true});
+ });
  function write(req,res,next){if(req.get("origin")!==origin||!req.is("application/json"))return res.sendStatus(403);next();}
  function safe(fn){return async(req,res)=>{try{res.json(await fn(req));}catch(e){const allowed=["Forbidden","Acceso denegado","Mensaje inválido","Contacto excluido","Ventana de atención cerrada","Envíos suspendidos","API no configurada","Revisar resultado antes de reenviar","Plantilla no configurada","Teléfono o consentimiento inválido","Contacto ya registrado","Conversación existente: solicitar asignación"];res.status(allowed.includes(e.message)?400:500).json({error:allowed.includes(e.message)?e.message:"Operación no disponible"});}}}
  app.get("/crm",auth,(req,res)=>{res.set("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");res.sendFile(path.join(__dirname,"crm-ui.html"));});
- app.get("/crm/api/me",auth,safe(req=>req.crmUser));
+ app.get("/crm/api/me",auth,safe(req=>({...req.crmUser,replyEnabled:env.CRM_REPLY_ENABLED==="true"})));
  app.get("/crm/api/stats",auth,(req,res)=>{
    if(!["director","supervisor"].includes(req.crmUser.role))return res.sendStatus(403);
    const counts=db.prepare("SELECT owner,COUNT(*) AS total FROM crm_conversations GROUP BY owner").all();
