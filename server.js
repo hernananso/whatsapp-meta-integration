@@ -24,6 +24,9 @@ const sales = require("./sales-panel");
 let salesDb;
 try { salesDb = sales.openStore(); sales.register(app, salesDb); } catch (e) { console.warn("Panel comercial no disponible"); }
 
+let crm;
+if (salesDb) { try { crm = require("./crm-store").init(salesDb); require("./crm-routes").register(app, salesDb, crm); } catch (e) { console.error("CRM no disponible"); } }
+
 app.get("/", (req, res) => {
   res.send("WhatsApp Meta Integration - Centros Educativos OK");
 });
@@ -139,6 +142,16 @@ app.post("/webhook", (req, res) => {
       if (cambio.field === "messages") {
         if (salesDb) {
           try { sales.handleEvent(salesDb, cambio.value); } catch (e) { console.error("Error registrando evento comercial"); return res.sendStatus(503); }
+        }
+        if (crm && String(cambio.value?.metadata?.phone_number_id) === "1532349986636523") {
+          try {
+            for (const m of cambio.value.messages || []) {
+              if (!/^549\d{10}$/.test(String(m.from))) continue;
+              const body = m.text?.body || m.button?.text || m.interactive?.button_reply?.title || "[Mensaje no textual: " + String(m.type || "desconocido") + "]";
+              const stamp = Number(m.timestamp) * 1000;
+              crm.recordIncoming(m.from, m.id, body, Number.isFinite(stamp) && stamp > 0 && stamp < 8640000000000000 ? new Date(stamp).toISOString() : new Date().toISOString());
+            }
+          } catch (e) { console.error("Error registrando mensaje CRM"); return res.sendStatus(503); }
         }
         const mensajes = cambio.value?.messages || [];
         const estados = cambio.value?.statuses || [];
