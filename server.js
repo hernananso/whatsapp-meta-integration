@@ -20,6 +20,10 @@ app.use(express.json({
   }
 }));
 
+const sales = require("./sales-panel");
+let salesDb;
+try { salesDb = sales.openStore(); sales.register(app, salesDb); } catch (e) { console.warn("Panel comercial no disponible"); }
+
 app.get("/", (req, res) => {
   res.send("WhatsApp Meta Integration - Centros Educativos OK");
 });
@@ -133,6 +137,9 @@ app.post("/webhook", (req, res) => {
   for (const entrada of entradas) {
     for (const cambio of entrada.changes || []) {
       if (cambio.field === "messages") {
+        if (salesDb) {
+          try { sales.handleEvent(salesDb, cambio.value); } catch (e) { console.error("Error registrando evento comercial"); return res.sendStatus(503); }
+        }
         const mensajes = cambio.value?.messages || [];
         const estados = cambio.value?.statuses || [];
 
