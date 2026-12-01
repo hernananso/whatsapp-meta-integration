@@ -33,7 +33,12 @@ test("CRM access and shared contact protections",async()=>{
  assert.equal(store.list(a).length,0);assert.equal(store.history(b,phone).length,3);
  db.prepare("INSERT INTO optouts VALUES (?,?)").run(phone,new Date().toISOString());
  await assert.rejects(reply(b,phone,"Hola"),/excluido/);
- assert.equal(calls,2);
- db.close();db=openStore(dir);store=init(db);assert.equal(store.history(b,phone).length,3);
+ await assert.rejects(first(b,input),/excluido/);
+ db.prepare("UPDATE optouts SET created=? WHERE phone=?").run(new Date(Date.now()-2000).toISOString(),phone);
+ store.recordIncoming(phone,"incoming-new","Quisiera consultar por un curso",new Date(Date.now()-1000).toISOString());
+ await reply(b,phone,"Respuesta a tu consulta");
+ await assert.rejects(first(b,input),/excluido/);
+ assert.equal(calls,3);
+ db.close();db=openStore(dir);store=init(db);assert.equal(store.history(b,phone).length,5);
  }finally{db.close();fs.rmSync(dir,{recursive:true,force:true});}
 });

@@ -8,8 +8,13 @@ function createReply(db,env=process.env,request=fetch){
  if(typeof phone!=="string"||!/^549\d{10}$/.test(phone)||typeof body!=="string"||!body.trim()||body.length>4096)throw Error("Mensaje inválido");
  const c=db.prepare("SELECT owner FROM crm_conversations WHERE phone=?").get(phone);
  if(!c||!canView(user,c.owner))throw Error("Acceso denegado");
- if(db.prepare("SELECT 1 FROM optouts WHERE phone=?").get(phone))throw Error("Contacto excluido");
+ const optout=db.prepare("SELECT created FROM optouts WHERE phone=?").get(phone);
  const last=db.prepare("SELECT MAX(created) AS stamp FROM crm_messages WHERE phone=? AND direction='in'").get(phone).stamp;
+ if(optout){
+ const recent=db.prepare("SELECT body,created FROM crm_messages WHERE phone=? AND direction='in' ORDER BY created DESC,id DESC LIMIT 1").get(phone);
+ const blocked=["no quiero información","no quiero informacion","no estoy interesado","baja","stop","no me contacten"];
+ if(!recent||!(Date.parse(recent.created)>Date.parse(optout.created))||blocked.includes(recent.body.trim().toLowerCase())||recent.body.startsWith("[Mensaje no textual:"))throw Error("Contacto excluido");
+ }
  const age=Date.now()-Date.parse(last);
  if(!Number.isFinite(age)||age<0||age>=86400000)throw Error("Ventana de atención cerrada");
  if(!env.WHATSAPP_ACCESS_TOKEN)throw Error("API no configurada");
