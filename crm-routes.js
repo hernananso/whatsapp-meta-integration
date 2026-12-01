@@ -4,6 +4,7 @@ const {createReply}=require("./crm-reply");
 const path=require("node:path");
 function register(app,db,store,env=process.env){
  const reply=createReply(db,env);
+ const first=require("./crm-first-contact").createFirstContact(db,env);
  const origin="https://whatsapp-meta-integration-lzm9.onrender.com";
  let failures=0,lockedUntil=0;
  function auth(req,res,next){
@@ -21,7 +22,7 @@ function register(app,db,store,env=process.env){
  failures=0;req.crmUser=user;next();
  }
  function write(req,res,next){if(req.get("origin")!==origin||!req.is("application/json"))return res.sendStatus(403);next();}
- function safe(fn){return async(req,res)=>{try{res.json(await fn(req));}catch(e){const allowed=["Forbidden","Acceso denegado","Mensaje inválido","Contacto excluido","Ventana de atención cerrada","Envíos suspendidos","API no configurada","Revisar resultado antes de reenviar"];res.status(allowed.includes(e.message)?400:500).json({error:allowed.includes(e.message)?e.message:"Operación no disponible"});}}}
+ function safe(fn){return async(req,res)=>{try{res.json(await fn(req));}catch(e){const allowed=["Forbidden","Acceso denegado","Mensaje inválido","Contacto excluido","Ventana de atención cerrada","Envíos suspendidos","API no configurada","Revisar resultado antes de reenviar","Plantilla no configurada","Teléfono o consentimiento inválido","Contacto ya registrado","Conversación existente: solicitar asignación"];res.status(allowed.includes(e.message)?400:500).json({error:allowed.includes(e.message)?e.message:"Operación no disponible"});}}}
  app.get("/crm",auth,(req,res)=>{res.set("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");res.sendFile(path.join(__dirname,"crm-ui.html"));});
  app.get("/crm/api/me",auth,safe(req=>req.crmUser));
  app.get("/crm/api/stats",auth,(req,res)=>{
@@ -33,6 +34,7 @@ function register(app,db,store,env=process.env){
  app.get("/crm/api/conversations",auth,safe(req=>store.list(req.crmUser)));
  app.get("/crm/api/history",auth,safe(req=>store.history(req.crmUser,req.query.phone)));
  app.post("/crm/api/assign",auth,write,safe(req=>{store.assign(req.crmUser,req.body?.phone,req.body?.target);return {ok:true};}));
+ app.post("/crm/api/first-contact",auth,write,safe(req=>first(req.crmUser,req.body)));
  app.post("/crm/api/reply",auth,write,safe(req=>reply(req.crmUser,req.body?.phone,req.body?.body)));
 }
 module.exports={register};
