@@ -25,7 +25,7 @@ let salesDb;
 try { salesDb = sales.openStore(); sales.register(app, salesDb); } catch (e) { console.warn("Panel comercial no disponible"); }
 
 let crm;
-if (salesDb) { try { crm = require("./crm-store").init(salesDb); } catch (e) { console.error("CRM no disponible"); } }
+if (salesDb) { try { crm = require("./crm-store").init(salesDb); require("./crm-routes").register(app, salesDb, crm); } catch (e) { console.error("CRM no disponible"); } }
 
 app.get("/", (req, res) => {
   res.send("WhatsApp Meta Integration - Centros Educativos OK");
