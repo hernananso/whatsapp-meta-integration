@@ -1,0 +1,16 @@
+name: CRM tests
+on:
+  push:
+    branches: [asesoramiento-multiusuario]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: for f in *.js; do node --check "$f" || exit 1; done
+      - run: node --test crm.test.js sales-panel.test.js
