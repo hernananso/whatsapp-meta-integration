@@ -1,7 +1,7 @@
 name: CRM tests
 on:
   push:
-    branches: [asesoramiento-multiusuario, crm-sesiones, crm-consultas, crm-fichas-comerciales, crm-multimedia, crm-media-optout-fix, crm-audio-playback-fix, crm-media-resend, crm-delivery-status, crm-audio-format-fix]
+    branches: [asesoramiento-multiusuario, crm-sesiones, crm-consultas, crm-fichas-comerciales, crm-multimedia, crm-media-optout-fix, crm-audio-playback-fix, crm-media-resend, crm-delivery-status, crm-audio-format-fix, crm-media-preview]
 permissions:
   contents: read
 jobs:
