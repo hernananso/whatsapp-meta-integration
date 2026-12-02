@@ -53,6 +53,7 @@ function register(app,db,store,env=process.env){
    const stages=db.prepare("SELECT c.owner,COALESCE(p.stage,'nuevo') AS stage,COUNT(*) AS total FROM crm_conversations c LEFT JOIN crm_profiles p ON p.phone=c.phone GROUP BY c.owner,COALESCE(p.stage,'nuevo')").all();
    res.json({unassigned:counts.find(x=>x.owner===null)?.total||0,advisors:["asesor1","asesor2"].map(id=>{const clients=counts.find(x=>x.owner===id)?.total||0;const byStage=Object.fromEntries(["nuevo","seguimiento","inscripto","no_interesado","sin_respuesta"].map(stage=>[stage,stages.find(x=>x.owner===id&&x.stage===stage)?.total||0]));return {id,clients,repliesToday:replies.find(x=>x.actor===id)?.total||0,byStage,conversion:clients?Math.round(1000*byStage.inscripto/clients)/10:null};})});
  });
+ app.post("/crm/api/attended",auth,write,safe(req=>store.markAttended(req.crmUser,req.body?.phone,req.body?.ids)));
  app.post("/crm/api/read",auth,write,safe(req=>store.markRead(req.crmUser,req.body?.phone,req.body?.ids)));
  app.get("/crm/api/conversations",auth,safe(req=>store.list(req.crmUser)));
  app.get("/crm/api/profile",auth,safe(req=>store.profile(req.crmUser,req.query.phone)));
