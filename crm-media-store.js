@@ -3,7 +3,7 @@ const fs=require("node:fs");
 const path=require("node:path");
 const crypto=require("node:crypto");
 const {canView}=require("./crm-access");
-const types={"image/jpeg":{ext:"jpg",limit:5*1024*1024},"image/png":{ext:"png",limit:5*1024*1024},"application/pdf":{ext:"pdf",limit:20*1024*1024}};
+const types={"audio/ogg":{ext:"ogg",limit:16*1024*1024},"audio/mpeg":{ext:"mp3",limit:16*1024*1024},"image/jpeg":{ext:"jpg",limit:5*1024*1024},"image/png":{ext:"png",limit:5*1024*1024},"application/pdf":{ext:"pdf",limit:20*1024*1024}};
 function initMedia(db,dir="/var/data/crm-media"){
  fs.mkdirSync(dir,{recursive:true,mode:0o700});
  db.exec("CREATE TABLE IF NOT EXISTS crm_media(id TEXT PRIMARY KEY,phone TEXT NOT NULL REFERENCES crm_conversations(phone),mime TEXT NOT NULL,bytes INTEGER NOT NULL,created TEXT NOT NULL)");
@@ -16,7 +16,7 @@ function initMedia(db,dir="/var/data/crm-media"){
  if(!db.prepare('SELECT 1 FROM crm_conversations WHERE phone=?').get(phone))throw Error('Conversación inexistente');
  const spec=Object.hasOwn(types,mime)?types[mime]:null;
  if(!spec||!Buffer.isBuffer(data)||!data.length||data.length>spec.limit)throw Error("Archivo inválido");
- const valid=mime==="image/jpeg"?data.subarray(0,3).equals(Buffer.from([255,216,255])):mime==="image/png"?data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):data.subarray(0,5).toString()==="%PDF-";
+ const valid=mime==="audio/ogg"?data.subarray(0,4).toString()==="OggS":mime==="audio/mpeg"?(data.subarray(0,3).toString()==="ID3"||(data[0]===255&&(data[1]&224)===224)):mime==="image/jpeg"?data.subarray(0,3).equals(Buffer.from([255,216,255])):mime==="image/png"?data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):data.subarray(0,5).toString()==="%PDF-";
  if(!valid)throw Error("Archivo inválido");
  const total=db.prepare("SELECT COALESCE(SUM(bytes),0) AS total FROM crm_media").get().total;
  if(total+data.length>10*1024*1024*1024)throw Error("Capacidad multimedia alcanzada");
