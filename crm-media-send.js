@@ -16,7 +16,11 @@ function createMediaSender(db,store,env=process.env,request=fetch){
  const last=db.prepare("SELECT body,created FROM crm_messages WHERE phone=? AND direction='in' ORDER BY created DESC,id DESC LIMIT 1").get(phone);
  const age=Date.now()-Date.parse(last?.created);
  if(!Number.isFinite(age)||age<0||age>=86400000)throw Error("Ventana de atención cerrada");
- if(db.prepare("SELECT 1 FROM optouts WHERE phone=?").get(phone))throw Error("Contacto excluido");
+ const optout=db.prepare("SELECT created FROM optouts WHERE phone=?").get(phone);
+ if(optout){
+ const blocked=["no quiero información","no quiero informacion","no estoy interesado","baja","stop","no me contacten"];
+ if(!last||!(Date.parse(last.created)>Date.parse(optout.created))||blocked.includes(last.body.trim().toLowerCase())||last.body.startsWith("[Mensaje no textual:"))throw Error("Contacto excluido");
+ }
  }
  check();
  if(!env.WHATSAPP_ACCESS_TOKEN)throw Error("API no configurada");
