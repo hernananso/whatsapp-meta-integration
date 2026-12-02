@@ -27,7 +27,9 @@ function createMediaSender(db,store,env=process.env,request=fetch){
  const headers={Authorization:"Bearer "+env.WHATSAPP_ACCESS_TOKEN};
  const form=new FormData();form.append("messaging_product","whatsapp");form.append("type",file.mime);
  const filename=file.mime==="audio/ogg"?"audio.ogg":file.mime==="audio/mpeg"?"audio.mp3":file.mime==="application/pdf"?"documento.pdf":file.mime==="image/png"?"imagen.png":"imagen.jpg";
- form.append("file",new Blob([fs.readFileSync(file.file)],{type:file.mime}),filename);
+ const original=fs.readFileSync(file.file);
+ const payload=file.mime==="audio/ogg"?await require("./crm-audio-convert").convert(original,"ogg"):original;
+ form.append("file",new Blob([payload],{type:file.mime}),filename);
  const base="https://graph.facebook.com/v25.0/"+PHONE;
  const upload=await request(base+"/media",{method:"POST",headers,body:form,signal:AbortSignal.timeout(30000)});
  const uploaded=await upload.json();if(!upload.ok||typeof uploaded.id!=="string")throw Error("No se pudo cargar el archivo");
