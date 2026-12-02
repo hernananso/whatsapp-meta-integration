@@ -2,6 +2,7 @@
 const {canView,canAssign}=require("./crm-access");
 function init(db){
  db.exec("PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS crm_conversations(phone TEXT PRIMARY KEY, owner TEXT CHECK(owner IN ('asesor1','asesor2')), updated TEXT NOT NULL); CREATE TABLE IF NOT EXISTS crm_messages(id TEXT PRIMARY KEY, phone TEXT NOT NULL REFERENCES crm_conversations(phone), direction TEXT NOT NULL CHECK(direction IN ('in','out')), body TEXT NOT NULL, actor TEXT, created TEXT NOT NULL); CREATE TABLE IF NOT EXISTS crm_assignments(id INTEGER PRIMARY KEY, phone TEXT NOT NULL REFERENCES crm_conversations(phone), previous_owner TEXT, new_owner TEXT NOT NULL, actor TEXT NOT NULL, created TEXT NOT NULL); CREATE INDEX IF NOT EXISTS crm_messages_phone ON crm_messages(phone,created);");
+ db.exec("CREATE TABLE IF NOT EXISTS crm_profiles(phone TEXT PRIMARY KEY REFERENCES crm_conversations(phone), name TEXT NOT NULL DEFAULT '', course TEXT NOT NULL DEFAULT '', stage TEXT NOT NULL DEFAULT 'nuevo' CHECK(stage IN ('nuevo','seguimiento','inscripto','no_interesado','sin_respuesta')), notes TEXT NOT NULL DEFAULT '', edited_by TEXT NOT NULL, edited_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);");
  const now=()=>new Date().toISOString();
  function ensure(phone){if(typeof phone!=="string"||!/^549\d{10}$/.test(phone))throw Error("Invalid phone");db.prepare("INSERT OR IGNORE INTO crm_conversations(phone,updated) VALUES (?,?)").run(phone,now());}
  function assign(user,phone,target){
@@ -17,6 +18,24 @@ function init(db){
  if(typeof id!=="string"||!id||typeof body!=="string")throw Error("Invalid message");
  db.exec("BEGIN IMMEDIATE");try{ensure(phone);const r=db.prepare("INSERT OR IGNORE INTO crm_messages(id,phone,direction,body,created) VALUES (?,?,'in',?,?)").run(id,phone,body,created);if(r.changes)db.prepare("UPDATE crm_conversations SET updated=? WHERE phone=?").run(now(),phone);db.exec("COMMIT");}catch(e){db.exec("ROLLBACK");throw e;}
  }
- return {assign,list,history,recordIncoming};
+ function profile(user,phone){
+ const c=db.prepare("SELECT owner FROM crm_conversations WHERE phone=?").get(phone);
+ if(!c||!canView(user,c.owner))throw Error("Forbidden");
+ return db.prepare("SELECT * FROM crm_profiles WHERE phone=?").get(phone)||{phone,name:"",course:"",stage:"nuevo",notes:"",revision:0};
+ }
+ function saveProfile(user,phone,input){
+ const old=profile(user,phone);
+ if(!input||!Number.isInteger(input.revision)||input.revision!==old.revision)throw Error("Ficha modificada: actualizar antes de guardar");
+ const limits={name:150,course:150,notes:2000};
+ const fields={};
+ for(const [key,max] of Object.entries(limits)){
+ if(typeof input[key]!=="string"||input[key].length>max)throw Error("Ficha inválida");
+ fields[key]=input[key].trim();
+ }
+ if(!["nuevo","seguimiento","inscripto","no_interesado","sin_respuesta"].includes(input.stage))throw Error("Ficha inválida");
+ db.prepare("INSERT INTO crm_profiles(phone,name,course,stage,notes,edited_by,edited_at,revision) VALUES (?,?,?,?,?,?,?,1) ON CONFLICT(phone) DO UPDATE SET name=excluded.name,course=excluded.course,stage=excluded.stage,notes=excluded.notes,edited_by=excluded.edited_by,edited_at=excluded.edited_at,revision=crm_profiles.revision+1").run(phone,fields.name,fields.course,input.stage,fields.notes,user.id,now());
+ return profile(user,phone);
+ }
+ return {assign,list,history,recordIncoming,profile,saveProfile};
 }
 module.exports={init};
