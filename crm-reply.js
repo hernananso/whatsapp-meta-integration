@@ -7,7 +7,7 @@ function createReply(db,env=process.env,request=fetch){
  if(env.CRM_REPLY_ENABLED!=="true")throw Error("Envíos suspendidos");
  if(typeof phone!=="string"||!/^549\d{10}$/.test(phone)||typeof body!=="string"||!body.trim()||body.length>4096)throw Error("Mensaje inválido");
  const c=db.prepare("SELECT owner FROM crm_conversations WHERE phone=?").get(phone);
- if(!c||!canView(user,c.owner))throw Error("Acceso denegado");
+ if(!c||!c.owner||!canView(user,c.owner))throw Error("Acceso denegado");
  const optout=db.prepare("SELECT created FROM optouts WHERE phone=?").get(phone);
  const last=db.prepare("SELECT MAX(created) AS stamp FROM crm_messages WHERE phone=? AND direction='in'").get(phone).stamp;
  if(optout){
@@ -19,6 +19,7 @@ function createReply(db,env=process.env,request=fetch){
  if(!Number.isFinite(age)||age<0||age>=86400000)throw Error("Ventana de atención cerrada");
  if(!env.WHATSAPP_ACCESS_TOKEN)throw Error("API no configurada");
  const id=require("node:crypto").randomUUID(),created=new Date().toISOString();
+ require("./crm-send-guard").reserve(db,phone,"text",body,id);
  db.prepare("INSERT INTO crm_reply_attempts VALUES (?,?,?,?,?,?)").run(id,phone,user.id,body,created,"pending");
  try{
  const res=await request("https://graph.facebook.com/v25.0/"+PHONE+"/messages",{method:"POST",headers:{Authorization:"Bearer "+env.WHATSAPP_ACCESS_TOKEN,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:phone,type:"text",text:{body}}),signal:AbortSignal.timeout(15000)});
@@ -29,10 +30,11 @@ function createReply(db,env=process.env,request=fetch){
  db.prepare("INSERT OR IGNORE INTO crm_messages(id,phone,direction,body,actor,created) VALUES (?,?,'out',?,?,?)").run(mid,phone,body,user.id,created);
  db.prepare("UPDATE crm_conversations SET updated=? WHERE phone=?").run(created,phone);
  db.prepare("UPDATE crm_reply_attempts SET status='accepted' WHERE id=?").run(id);
+ require("./crm-send-guard").finish(db,id,"accepted");
  db.exec("COMMIT");
  }catch(e){db.exec("ROLLBACK");throw e;}
  return {status:"accepted",id:mid};
- }catch(e){db.prepare("UPDATE crm_reply_attempts SET status='review' WHERE id=?").run(id);throw Error("Revisar resultado antes de reenviar");}
+ }catch(e){require("./crm-send-guard").finish(db,id,"review");db.prepare("UPDATE crm_reply_attempts SET status='review' WHERE id=?").run(id);throw Error("Revisar resultado antes de reenviar");}
  };
 }
 module.exports={createReply};
