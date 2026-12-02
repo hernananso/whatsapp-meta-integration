@@ -154,7 +154,7 @@ app.post("/webhook", async (req, res) => {
             if(!Number.isFinite(stamp)||stamp<=0||stamp>=8640000000000000)continue;
             const body=m.text?.body || m.image?.caption || m.document?.caption || "[Mensaje externo: "+String(m.type||"desconocido")+"]";
             crm.recordEcho(m.to,m.id,body,new Date(stamp).toISOString());
-            if(receiveMedia && ["image","document","audio"].includes(m.type)) await receiveMedia(m.to,m,true);
+            if(receiveMedia && ["image","document","audio"].includes(m.type)) await receiveMedia(m.to,m,true).catch(()=>console.error("Archivo externo no disponible; mensaje conservado"));
           }
           console.log("Evento de coexistencia comercial verificado");
         }catch(e){console.error("Error registrando respuesta externa CRM");return res.sendStatus(503);}
