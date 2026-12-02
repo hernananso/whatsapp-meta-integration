@@ -1,9 +1,10 @@
 "use strict";
-const limits={"image/jpeg":5*1024*1024,"image/png":5*1024*1024,"application/pdf":20*1024*1024};
+const limits={"audio/ogg":16*1024*1024,"audio/mpeg":16*1024*1024,"image/jpeg":5*1024*1024,"image/png":5*1024*1024,"application/pdf":20*1024*1024};
 function createReceiver(db,store,env=process.env,request=fetch){
  return async function receive(phone,message){
  if(env.CRM_MEDIA_ENABLED!=="true")return;
- const media=message.type==="image"?message.image:message.type==="document"?message.document:null;
+ const media=message.type==="image"?message.image:message.type==="document"?message.document:message.type==="audio"?message.audio:null;
+ if(media&&typeof media.mime_type==="string")media.mime_type=media.mime_type.split(";")[0].trim();
  if(!media||!/^\d+$/.test(String(media.id))||!Object.hasOwn(limits,media.mime_type))return;
  const row=db.prepare("SELECT body FROM crm_messages WHERE id=? AND phone=? AND direction='in'").get(message.id,phone);
  if(!row||row.body.startsWith("[Archivo: "))return;
@@ -13,7 +14,7 @@ function createReceiver(db,store,env=process.env,request=fetch){
  if(!info.ok)throw Error("No se pudo consultar archivo");
  const meta=await info.json(),url=new URL(meta.url);
  if(url.protocol!=="https:"||url.username||url.password||url.port||!(url.hostname==="lookaside.fbsbx.com"||url.hostname.endsWith(".fbcdn.net")))throw Error("Origen de archivo inválido");
- if(meta.mime_type!==media.mime_type||!Number.isFinite(Number(meta.file_size))||Number(meta.file_size)<=0||Number(meta.file_size)>limits[media.mime_type])throw Error("Archivo inválido");
+ if(String(meta.mime_type).split(";")[0].trim()!==media.mime_type||!Number.isFinite(Number(meta.file_size))||Number(meta.file_size)<=0||Number(meta.file_size)>limits[media.mime_type])throw Error("Archivo inválido");
  const res=await request(url,{headers,redirect:"error",signal:AbortSignal.timeout(30000)});
  if(!res.ok||!res.body)throw Error("No se pudo descargar archivo");
  const reader=res.body.getReader(),chunks=[];let size=0;
