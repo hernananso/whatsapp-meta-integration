@@ -31,3 +31,19 @@ test("FFmpeg converts WebM Opus to OGG",async()=>{
  const audio=await require("./crm-audio-convert").convert(result.stdout);
  assert.equal(audio.subarray(0,4).toString(),"OggS");
 });
+
+test("external media attaches only to verified external message and deduplicates",async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"crm-echo-")),db=new DatabaseSync(":memory:");
+ try{
+ const crm=require("./crm-store").init(db),store=require("./crm-media-store").initMedia(db,dir);
+ const phone="5491112345678",pdf=Buffer.from("%PDF-1.4\nfixture");
+ crm.assign({id:"director"},phone,"asesor1");
+ crm.recordEcho(phone,"echo-1","[Mensaje externo: document]",new Date().toISOString());
+ let calls=0;
+ const receive=require("./crm-media-receive").createReceiver(db,store,{CRM_MEDIA_ENABLED:"true",WHATSAPP_ACCESS_TOKEN:"fake"},async()=>{calls++;return calls===1?{ok:true,json:async()=>({url:"https://lookaside.fbsbx.com/file",mime_type:"application/pdf",file_size:pdf.length})}:new Response(pdf)});
+ const m={id:"echo-1",type:"document",document:{id:"123",mime_type:"application/pdf",caption:"Programa"}};
+ await receive(phone,m);assert.equal(calls,0);
+ await receive(phone,m,true);await receive(phone,m,true);assert.equal(calls,2);
+ assert.match(crm.history({id:"asesor1"},phone)[0].body,/Archivo: .*Programa/);
+ }finally{db.close();fs.rmSync(dir,{recursive:true,force:true});}
+});
