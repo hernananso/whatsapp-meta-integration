@@ -3,6 +3,7 @@ const {authenticate}=require("./crm-access");
 const {createReply}=require("./crm-reply");
 const path=require("node:path");
 function register(app,db,store,env=process.env){
+ require("./crm-delivery").init(db);
  const reply=createReply(db,env);
  const media=require("./crm-media-store").initMedia(db,env.CRM_MEDIA_DIR||"/var/data/crm-media");
  const sendMedia=require("./crm-media-send").createMediaSender(db,media,env);
@@ -55,7 +56,7 @@ function register(app,db,store,env=process.env){
  app.get("/crm/api/conversations",auth,safe(req=>store.list(req.crmUser)));
  app.get("/crm/api/profile",auth,safe(req=>store.profile(req.crmUser,req.query.phone)));
  app.post("/crm/api/profile",auth,write,safe(req=>store.saveProfile(req.crmUser,req.body?.phone,req.body)));
- app.get("/crm/api/history",auth,safe(req=>store.history(req.crmUser,req.query.phone).map(m=>{const match=m.body.match(/^\[Archivo: ([a-f0-9-]{36})\] (.*)$/s);if(!match)return m;try{const f=media.get(req.crmUser,match[1]);if(f.phone!==m.phone)return m;return {...m,media:{id:f.id,mime:f.mime,caption:match[2]}};}catch{return m;}})));
+ app.get("/crm/api/history",auth,safe(req=>store.history(req.crmUser,req.query.phone).map(m=>{if(m.direction==="out"){const d=db.prepare("SELECT status,error_code FROM crm_delivery WHERE id=?").get(m.id);m={...m,delivery:d||{status:"unknown"}};}const match=m.body.match(/^\[Archivo: ([a-f0-9-]{36})\] (.*)$/s);if(!match)return m;try{const f=media.get(req.crmUser,match[1]);if(f.phone!==m.phone)return m;return {...m,media:{id:f.id,mime:f.mime,caption:match[2]}};}catch{return m;}})));
  app.post("/crm/api/media/upload",auth,(req,res,next)=>{if(req.get("origin")!==origin||env.CRM_MEDIA_ENABLED!=="true")return res.sendStatus(403);next();},require("express").raw({type:["image/jpeg","image/png","application/pdf","audio/ogg","audio/mpeg","audio/webm"],limit:"20mb"}),safe(async req=>{const mime=req.get("content-type");if(mime==="audio/webm"){store.profile(req.crmUser,req.query.phone);const data=await require("./crm-audio-convert").convert(req.body);return media.put(req.crmUser,req.query.phone,"audio/ogg",data);}return media.put(req.crmUser,req.query.phone,mime,req.body);}));
  app.post("/crm/api/media/send",auth,write,safe(req=>sendMedia(req.crmUser,req.body?.phone,req.body?.id,req.body?.caption)));
  app.get("/crm/api/media/:id",auth,(req,res)=>{try{const f=media.get(req.crmUser,req.params.id);res.set("Content-Security-Policy","default-src 'none'; sandbox");res.set("Cross-Origin-Resource-Policy","same-origin");res.type(f.mime);if(req.query.download==="1"||f.mime==="application/pdf")res.attachment(f.mime==="audio/ogg"?"audio.ogg":f.mime==="audio/mpeg"?"audio.mp3":f.mime==="application/pdf"?"documento.pdf":f.mime==="image/png"?"imagen.png":"imagen.jpg");res.sendFile(f.file);}catch{return res.sendStatus(404);}});
