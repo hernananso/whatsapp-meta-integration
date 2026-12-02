@@ -146,6 +146,18 @@ app.post("/webhook", async (req, res) => {
 
   for (const entrada of entradas) {
     for (const cambio of entrada.changes || []) {
+      if(cambio.field==="smb_message_echoes" && crm && String(entrada.id)==="1108334868507254" && String(cambio.value?.metadata?.phone_number_id)==="1532349986636523"){
+        try{
+          for(const m of cambio.value.message_echoes || []){
+            if(!/^549\d{10}$/.test(String(m.to))||String(m.from)!=="5491133267644")continue;
+            const stamp=Number(m.timestamp)*1000;
+            if(!Number.isFinite(stamp)||stamp<=0||stamp>=8640000000000000)continue;
+            const body=m.text?.body || m.image?.caption || m.document?.caption || "[Mensaje externo: "+String(m.type||"desconocido")+"]";
+            crm.recordEcho(m.to,m.id,body,new Date(stamp).toISOString());
+          }
+          console.log("Evento de coexistencia comercial verificado");
+        }catch(e){console.error("Error registrando respuesta externa CRM");return res.sendStatus(503);}
+      }
       if (cambio.field === "messages") {
         if (salesDb) {
           try { sales.handleEvent(salesDb, cambio.value); } catch (e) { console.error("Error registrando evento comercial"); return res.sendStatus(503); }
