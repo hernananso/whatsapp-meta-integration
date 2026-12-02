@@ -10,6 +10,10 @@ function initMedia(db,dir="/var/data/crm-media"){
  function authorize(user,phone){const c=db.prepare("SELECT owner FROM crm_conversations WHERE phone=?").get(phone);if(!c||!canView(user,c.owner))throw Error("Acceso denegado");}
  function put(user,phone,mime,data){
  authorize(user,phone);
+ return putIncoming(phone,mime,data);
+ }
+ function putIncoming(phone,mime,data){
+ if(!db.prepare('SELECT 1 FROM crm_conversations WHERE phone=?').get(phone))throw Error('Conversación inexistente');
  const spec=Object.hasOwn(types,mime)?types[mime]:null;
  if(!spec||!Buffer.isBuffer(data)||!data.length||data.length>spec.limit)throw Error("Archivo inválido");
  const valid=mime==="image/jpeg"?data.subarray(0,3).equals(Buffer.from([255,216,255])):mime==="image/png"?data.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):data.subarray(0,5).toString()==="%PDF-";
@@ -28,6 +32,6 @@ function initMedia(db,dir="/var/data/crm-media"){
  authorize(user,row.phone);
  return {...row,file:path.join(dir,id+"."+types[row.mime].ext)};
  }
- return {put,get};
+ return {put,get,putIncoming};
 }
 module.exports={initMedia};
