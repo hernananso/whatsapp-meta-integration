@@ -28,6 +28,10 @@ function init(db){
  if(typeof id!=="string"||!id||typeof body!=="string")throw Error("Invalid message");
  db.exec("BEGIN IMMEDIATE");try{ensure(phone);const r=db.prepare("INSERT OR IGNORE INTO crm_messages(id,phone,direction,body,created) VALUES (?,?,'in',?,?)").run(id,phone,body,created);if(r.changes)db.prepare("UPDATE crm_conversations SET updated=? WHERE phone=?").run(now(),phone);db.exec("COMMIT");}catch(e){db.exec("ROLLBACK");throw e;}
  }
+ function recordEcho(phone,id,body,created){
+ if(typeof id!=="string"||!id||id.length>512||typeof body!=="string"||!Number.isFinite(Date.parse(created)))throw Error("Invalid echo");
+ db.exec("BEGIN IMMEDIATE");try{ensure(phone);const r=db.prepare("INSERT OR IGNORE INTO crm_messages(id,phone,direction,body,actor,created) VALUES (?,?,'out',?,'WhatsApp externo',?)").run(id,phone,body,created);if(r.changes)db.prepare("UPDATE crm_conversations SET updated=MAX(updated,?) WHERE phone=?").run(created,phone);db.exec("COMMIT");}catch(e){db.exec("ROLLBACK");throw e;}
+ }
  function profile(user,phone){
  const c=db.prepare("SELECT owner FROM crm_conversations WHERE phone=?").get(phone);
  if(!c||!canView(user,c.owner))throw Error("Forbidden");
@@ -46,6 +50,6 @@ function init(db){
  db.prepare("INSERT INTO crm_profiles(phone,name,course,stage,notes,edited_by,edited_at,revision) VALUES (?,?,?,?,?,?,?,1) ON CONFLICT(phone) DO UPDATE SET name=excluded.name,course=excluded.course,stage=excluded.stage,notes=excluded.notes,edited_by=excluded.edited_by,edited_at=excluded.edited_at,revision=crm_profiles.revision+1").run(phone,fields.name,fields.course,input.stage,fields.notes,user.id,now());
  return profile(user,phone);
  }
- return {assign,list,markRead,history,recordIncoming,profile,saveProfile};
+ return {assign,list,markRead,history,recordIncoming,recordEcho,profile,saveProfile};
 }
 module.exports={init};
