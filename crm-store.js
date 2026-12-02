@@ -12,7 +12,7 @@ function init(db){
  if(previous!==target){db.prepare("UPDATE crm_conversations SET owner=?,updated=? WHERE phone=?").run(target,now(),phone);db.prepare("INSERT INTO crm_assignments(phone,previous_owner,new_owner,actor,created) VALUES (?,?,?,?,?)").run(phone,previous,target,user.id,now());}
  db.exec("COMMIT");}catch(e){db.exec("ROLLBACK");throw e;}
  }
- function list(user){if(canView(user,null))return db.prepare("SELECT * FROM crm_conversations ORDER BY updated DESC").all();if(!user||!canView(user,user.id))throw Error("Forbidden");return db.prepare("SELECT * FROM crm_conversations WHERE owner=? ORDER BY updated DESC").all(user.id);}
+ function list(user){if(canView(user,null))return db.prepare("SELECT c.*,COALESCE(p.name,'') AS name,COALESCE(p.course,'') AS course,COALESCE(p.stage,'nuevo') AS stage FROM crm_conversations c LEFT JOIN crm_profiles p ON p.phone=c.phone ORDER BY c.updated DESC").all();if(!user||!canView(user,user.id))throw Error("Forbidden");return db.prepare("SELECT c.*,COALESCE(p.name,'') AS name,COALESCE(p.course,'') AS course,COALESCE(p.stage,'nuevo') AS stage FROM crm_conversations c LEFT JOIN crm_profiles p ON p.phone=c.phone WHERE c.owner=? ORDER BY c.updated DESC").all(user.id);}
  function history(user,phone){const c=db.prepare("SELECT owner FROM crm_conversations WHERE phone=?").get(phone);if(!c||!canView(user,c.owner))throw Error("Forbidden");return db.prepare("SELECT * FROM crm_messages WHERE phone=? ORDER BY created,id").all(phone);}
  function recordIncoming(phone,id,body,created=now()){
  if(typeof id!=="string"||!id||typeof body!=="string")throw Error("Invalid message");
