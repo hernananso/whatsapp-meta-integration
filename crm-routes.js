@@ -4,6 +4,7 @@ const {createReply}=require("./crm-reply");
 const path=require("node:path");
 function register(app,db,store,env=process.env){
  require("./crm-delivery").init(db);
+ const quick=require('./crm-quick-replies').init(db);
  const reply=createReply(db,env);
  const media=require("./crm-media-store").initMedia(db,env.CRM_MEDIA_DIR||"/var/data/crm-media");
  const sendMedia=require("./crm-media-send").createMediaSender(db,media,env);
@@ -43,7 +44,7 @@ function register(app,db,store,env=process.env){
  sessions.delete(token(req));res.clearCookie("crm_session",{httpOnly:true,secure:true,sameSite:"strict",path:"/crm"});res.json({ok:true});
  });
  function write(req,res,next){if(req.get("origin")!==origin||!req.is("application/json"))return res.sendStatus(403);next();}
- function safe(fn){return async(req,res)=>{try{res.json(await fn(req));}catch(e){const allowed=["Forbidden","Acceso denegado","Mensaje inválido","Contacto excluido","Ventana de atención cerrada","Envíos suspendidos","API no configurada","Revisar resultado antes de reenviar","Plantilla no configurada","Teléfono o consentimiento inválido","Contacto ya registrado","Conversación existente: solicitar asignación","Ficha inválida","Ficha modificada: actualizar antes de guardar"];res.status(allowed.includes(e.message)?400:500).json({error:allowed.includes(e.message)?e.message:"Operación no disponible"});}}}
+ function safe(fn){return async(req,res)=>{try{res.json(await fn(req));}catch(e){const allowed=["Forbidden","Acceso denegado","Mensaje inválido","Contacto excluido","Ventana de atención cerrada","Envíos suspendidos","API no configurada","Revisar resultado antes de reenviar","Plantilla no configurada","Teléfono o consentimiento inválido","Contacto ya registrado","Conversación existente: solicitar asignación","Respuesta rápida inválida","Respuesta rápida modificada: actualizar","Ficha inválida","Ficha modificada: actualizar antes de guardar"];res.status(allowed.includes(e.message)?400:500).json({error:allowed.includes(e.message)?e.message:"Operación no disponible"});}}}
  app.get("/crm",auth,(req,res)=>{res.set("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");res.sendFile(path.join(__dirname,"crm-ui.html"));});
  app.get("/crm/api/me",auth,safe(req=>({...req.crmUser,replyEnabled:env.CRM_REPLY_ENABLED==="true",mediaEnabled:env.CRM_MEDIA_ENABLED==="true"})));
  app.get("/crm/api/stats",auth,(req,res)=>{
@@ -55,6 +56,9 @@ function register(app,db,store,env=process.env){
  });
  app.post("/crm/api/attended",auth,write,safe(req=>store.markAttended(req.crmUser,req.body?.phone,req.body?.ids)));
  app.post("/crm/api/read",auth,write,safe(req=>store.markRead(req.crmUser,req.body?.phone,req.body?.ids)));
+ app.get("/crm/api/quick-replies",auth,safe(req=>quick.list(req.crmUser)));
+ app.post("/crm/api/quick-replies/save",auth,write,safe(req=>quick.save(req.crmUser,req.body)));
+ app.post("/crm/api/quick-replies/delete",auth,write,safe(req=>quick.remove(req.crmUser,req.body)));
  app.get("/crm/api/conversations",auth,safe(req=>store.list(req.crmUser)));
  app.get("/crm/api/profile",auth,safe(req=>store.profile(req.crmUser,req.query.phone)));
  app.post("/crm/api/profile",auth,write,safe(req=>store.saveProfile(req.crmUser,req.body?.phone,req.body)));
