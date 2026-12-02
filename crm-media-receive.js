@@ -1,12 +1,12 @@
 "use strict";
 const limits={"audio/ogg":16*1024*1024,"audio/mpeg":16*1024*1024,"image/jpeg":5*1024*1024,"image/png":5*1024*1024,"application/pdf":20*1024*1024};
 function createReceiver(db,store,env=process.env,request=fetch){
- return async function receive(phone,message){
+ return async function receive(phone,message,external=false){
  if(env.CRM_MEDIA_ENABLED!=="true")return;
  const media=message.type==="image"?message.image:message.type==="document"?message.document:message.type==="audio"?message.audio:null;
  if(media&&typeof media.mime_type==="string")media.mime_type=media.mime_type.split(";")[0].trim();
  if(!media||!/^\d+$/.test(String(media.id))||!Object.hasOwn(limits,media.mime_type))return;
- const row=db.prepare("SELECT body FROM crm_messages WHERE id=? AND phone=? AND direction='in'").get(message.id,phone);
+ const row=db.prepare("SELECT body FROM crm_messages WHERE id=? AND phone=? AND (direction='in' AND ?=0 OR direction='out' AND actor='WhatsApp externo' AND ?=1)").get(message.id,phone,Number(external),Number(external));
  if(!row||row.body.startsWith("[Archivo: "))return;
  const headers={Authorization:"Bearer "+env.WHATSAPP_ACCESS_TOKEN};
  if(!env.WHATSAPP_ACCESS_TOKEN)throw Error("API no configurada");
