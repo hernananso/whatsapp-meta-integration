@@ -49,10 +49,7 @@ function register(app,db,store,env=process.env){
  app.get("/crm/api/me",auth,safe(req=>({...req.crmUser,replyEnabled:env.CRM_REPLY_ENABLED==="true",mediaEnabled:env.CRM_MEDIA_ENABLED==="true"})));
  app.get("/crm/api/stats",auth,(req,res)=>{
    if(!["director","supervisor"].includes(req.crmUser.role))return res.sendStatus(403);
-   const counts=db.prepare("SELECT owner,COUNT(*) AS total FROM crm_conversations GROUP BY owner").all();
-   const replies=db.prepare("SELECT actor,COUNT(*) AS total FROM crm_messages WHERE direction='out' AND date(created,'-3 hours')=date('now','-3 hours') GROUP BY actor").all();
-   const stages=db.prepare("SELECT c.owner,COALESCE(p.stage,'nuevo') AS stage,COUNT(*) AS total FROM crm_conversations c LEFT JOIN crm_profiles p ON p.phone=c.phone GROUP BY c.owner,COALESCE(p.stage,'nuevo')").all();
-   res.json({unassigned:counts.find(x=>x.owner===null)?.total||0,advisors:["asesor1","asesor2"].map(id=>{const clients=counts.find(x=>x.owner===id)?.total||0;const byStage=Object.fromEntries(["nuevo","seguimiento","inscripto","no_interesado","sin_respuesta"].map(stage=>[stage,stages.find(x=>x.owner===id&&x.stage===stage)?.total||0]));return {id,clients,repliesToday:replies.find(x=>x.actor===id)?.total||0,byStage,conversion:clients?Math.round(1000*byStage.inscripto/clients)/10:null};})});
+   res.json(require("./crm-stats").calculate(db,store,req.crmUser));
  });
  app.post("/crm/api/attended",auth,write,safe(req=>store.markAttended(req.crmUser,req.body?.phone,req.body?.ids)));
  app.post("/crm/api/read",auth,write,safe(req=>store.markRead(req.crmUser,req.body?.phone,req.body?.ids)));

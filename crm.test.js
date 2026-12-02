@@ -42,3 +42,19 @@ test("CRM access and shared contact protections",async()=>{
  db.close();db=openStore(dir);store=init(db);assert.equal(store.history(b,phone).length,5);
  }finally{db.close();fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test("advisor statistics distinguish responses, failures and manual closure",()=>{
+ const db=new (require("node:sqlite").DatabaseSync)(":memory:");
+ try{const store=init(db),d={id:"director",role:"director"},phone="5491112345678";
+ store.assign(d,phone,"asesor1");
+ store.recordIncoming(phone,"q1","Hola","2026-12-02T14:00:00.000Z");
+ const insert=db.prepare("INSERT INTO crm_messages(id,phone,direction,body,actor,created) VALUES (?,?,'out','Respuesta',?,?)");
+ insert.run("r1",phone,"asesor1","2026-12-02T14:05:00.000Z");
+ insert.run("r2",phone,"asesor1","2026-12-02T14:06:00.000Z");
+ store.recordIncoming(phone,"q2","Otra consulta","2026-12-02T14:10:00.000Z");
+ store.recordEcho(phone,"e1","Externo","2026-12-02T14:11:00.000Z");
+ const stats=require("./crm-stats").calculate(db,store,d,new Date("2026-12-02T15:00:00Z"));
+ assert.equal(stats.advisors[0].repliesToday,2);assert.equal(stats.advisors[0].attendedToday,1);assert.equal(stats.advisors[0].averageMinutes,5);assert.equal(stats.advisors[0].responseSamples,1);assert.equal(stats.advisors[0].clear,1);
+ assert.throws(()=>require("./crm-stats").calculate(db,store,{id:"asesor1",role:"advisor"}),/Forbidden/);
+ }finally{db.close();}
+});
