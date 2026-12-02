@@ -22,21 +22,21 @@ function createMediaSender(db,store,env=process.env,request=fetch){
  if(!env.WHATSAPP_ACCESS_TOKEN)throw Error("API no configurada");
  const headers={Authorization:"Bearer "+env.WHATSAPP_ACCESS_TOKEN};
  const form=new FormData();form.append("messaging_product","whatsapp");form.append("type",file.mime);
- const filename=file.mime==="application/pdf"?"documento.pdf":file.mime==="image/png"?"imagen.png":"imagen.jpg";
+ const filename=file.mime==="audio/ogg"?"audio.ogg":file.mime==="audio/mpeg"?"audio.mp3":file.mime==="application/pdf"?"documento.pdf":file.mime==="image/png"?"imagen.png":"imagen.jpg";
  form.append("file",new Blob([fs.readFileSync(file.file)],{type:file.mime}),filename);
  const base="https://graph.facebook.com/v25.0/"+PHONE;
  const upload=await request(base+"/media",{method:"POST",headers,body:form,signal:AbortSignal.timeout(30000)});
  const uploaded=await upload.json();if(!upload.ok||typeof uploaded.id!=="string")throw Error("No se pudo cargar el archivo");
  check();
- const type=file.mime==="application/pdf"?"document":"image";
- const media={id:uploaded.id,...(caption?{caption}:{}),...(type==="document"?{filename}:{})};
+ const type=file.mime.startsWith("audio/")?"audio":file.mime==="application/pdf"?"document":"image";
+ const media={id:uploaded.id,...(caption&&type!=="audio"?{caption}:{}),...(type==="document"?{filename}:{})};
  const result=await request(base+"/messages",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:phone,type,[type]:media}),signal:AbortSignal.timeout(15000)});
  const data=await result.json(),mid=data.messages?.[0]?.id;
  if(!result.ok||typeof mid!=="string")throw Error("Revisar resultado antes de reenviar");
  const created=new Date().toISOString();
  db.exec("BEGIN IMMEDIATE");
  try{
- db.prepare("INSERT OR IGNORE INTO crm_messages(id,phone,direction,body,actor,created) VALUES (?,?,'out',?,?,?)").run(mid,phone,"[Archivo: "+id+"] "+caption,user.id,created);
+ db.prepare("INSERT OR IGNORE INTO crm_messages(id,phone,direction,body,actor,created) VALUES (?,?,'out',?,?,?)").run(mid,phone,"[Archivo: "+id+"] "+(type==="audio"?"":caption),user.id,created);
  db.prepare("UPDATE crm_conversations SET updated=? WHERE phone=?").run(created,phone);
  db.exec("COMMIT");
  }catch(e){db.exec("ROLLBACK");throw Error("Revisar resultado antes de reenviar");}
