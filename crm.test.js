@@ -58,3 +58,5 @@ test("advisor statistics distinguish responses, failures and manual closure",()=
  assert.throws(()=>require("./crm-stats").calculate(db,store,{id:"asesor1",role:"advisor"}),/Forbidden/);
  }finally{db.close();}
 });
+
+test("followup access and revision",()=>{const db=new (require("node:sqlite").DatabaseSync)(":memory:");try{const s=init(db),p="5491112345678",a={id:"asesor1"},b={id:"asesor2"},d={id:"director"};s.assign(d,p,"asesor1");assert.throws(()=>s.saveFollowup(b,p,{revision:0,due:"2027-01-01T10:00:00-03:00",reason:"Test"}),/Forbidden/);const f=s.saveFollowup(a,p,{revision:0,due:"2027-01-01T10:00:00-03:00",reason:"Test"});assert.equal(f.due,"2027-01-01T13:00:00.000Z");assert.equal(s.list(a)[0].followup.reason,"Test");assert.throws(()=>s.saveFollowup(a,p,{revision:0,due:"",reason:""}),/modificado/);assert.equal(s.saveFollowup(a,p,{revision:1,due:"",reason:""}).status,"none");}finally{db.close();}});
