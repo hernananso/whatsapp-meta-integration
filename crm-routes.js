@@ -4,6 +4,8 @@ const {createReply}=require("./crm-reply");
 const path=require("node:path");
 function register(app,db,store,env=process.env){
  const reply=createReply(db,env);
+ const media=require("./crm-media-store").initMedia(db,env.CRM_MEDIA_DIR||"/var/data/crm-media");
+ const sendMedia=require("./crm-media-send").createMediaSender(db,media,env);
  const first=require("./crm-first-contact").createFirstContact(db,env);
  const origin="https://whatsapp-meta-integration-lzm9.onrender.com";
  const crypto=require("node:crypto");
@@ -22,7 +24,7 @@ function register(app,db,store,env=process.env){
  app.get("/crm/login",(req,res)=>{
  if(env.CRM_ENABLED!=="true")return res.sendStatus(503);
  res.set("Cache-Control","no-store");
- res.set("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+ res.set("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; media-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
  res.type("html").send('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>INEDU | Acceso</title><style>body{background:#eef2f7;font:16px system-ui;color:#123c76}main{max-width:380px;margin:12vh auto;background:white;padding:28px;border-radius:14px}label,input,button{display:block;width:100%;box-sizing:border-box;margin:10px 0}input,button{padding:12px;font:inherit}button{background:#123c76;color:white;border:0;border-radius:8px}</style><main><h1>INEDU · Asesoramiento</h1><form id="login"><label>Usuario<input id="u" autocomplete="username" required></label><label>Contraseña<input id="p" type="password" autocomplete="current-password" required></label><button>Ingresar</button><p id="notice" role="status"></p></form></main><script>document.getElementById("login").onsubmit=async e=>{e.preventDefault();try{const r=await fetch("/crm/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:document.getElementById("u").value,password:document.getElementById("p").value})});if(r.ok)location.replace("/crm");else document.getElementById("notice").textContent="Acceso no disponible. Revisá tus credenciales o intentá más tarde."}catch{document.getElementById("notice").textContent="Error de conexión"}}</script></html>');
  });
  app.post("/crm/api/login",write,(req,res)=>{
@@ -41,8 +43,8 @@ function register(app,db,store,env=process.env){
  });
  function write(req,res,next){if(req.get("origin")!==origin||!req.is("application/json"))return res.sendStatus(403);next();}
  function safe(fn){return async(req,res)=>{try{res.json(await fn(req));}catch(e){const allowed=["Forbidden","Acceso denegado","Mensaje inválido","Contacto excluido","Ventana de atención cerrada","Envíos suspendidos","API no configurada","Revisar resultado antes de reenviar","Plantilla no configurada","Teléfono o consentimiento inválido","Contacto ya registrado","Conversación existente: solicitar asignación","Ficha inválida","Ficha modificada: actualizar antes de guardar"];res.status(allowed.includes(e.message)?400:500).json({error:allowed.includes(e.message)?e.message:"Operación no disponible"});}}}
- app.get("/crm",auth,(req,res)=>{res.set("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");res.sendFile(path.join(__dirname,"crm-ui.html"));});
- app.get("/crm/api/me",auth,safe(req=>({...req.crmUser,replyEnabled:env.CRM_REPLY_ENABLED==="true"})));
+ app.get("/crm",auth,(req,res)=>{res.set("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");res.sendFile(path.join(__dirname,"crm-ui.html"));});
+ app.get("/crm/api/me",auth,safe(req=>({...req.crmUser,replyEnabled:env.CRM_REPLY_ENABLED==="true",mediaEnabled:env.CRM_MEDIA_ENABLED==="true"})));
  app.get("/crm/api/stats",auth,(req,res)=>{
    if(!["director","supervisor"].includes(req.crmUser.role))return res.sendStatus(403);
    const counts=db.prepare("SELECT owner,COUNT(*) AS total FROM crm_conversations GROUP BY owner").all();
@@ -53,7 +55,10 @@ function register(app,db,store,env=process.env){
  app.get("/crm/api/conversations",auth,safe(req=>store.list(req.crmUser)));
  app.get("/crm/api/profile",auth,safe(req=>store.profile(req.crmUser,req.query.phone)));
  app.post("/crm/api/profile",auth,write,safe(req=>store.saveProfile(req.crmUser,req.body?.phone,req.body)));
- app.get("/crm/api/history",auth,safe(req=>store.history(req.crmUser,req.query.phone)));
+ app.get("/crm/api/history",auth,safe(req=>store.history(req.crmUser,req.query.phone).map(m=>{const match=m.body.match(/^\[Archivo: ([a-f0-9-]{36})\] (.*)$/s);if(!match)return m;try{const f=media.get(req.crmUser,match[1]);if(f.phone!==m.phone)return m;return {...m,media:{id:f.id,mime:f.mime,caption:match[2]}};}catch{return m;}})));
+ app.post("/crm/api/media/upload",auth,(req,res,next)=>{if(req.get("origin")!==origin||env.CRM_MEDIA_ENABLED!=="true")return res.sendStatus(403);next();},require("express").raw({type:["image/jpeg","image/png","application/pdf","audio/ogg","audio/mpeg","audio/webm"],limit:"20mb"}),safe(async req=>{const mime=req.get("content-type");if(mime==="audio/webm"){store.profile(req.crmUser,req.query.phone);const data=await require("./crm-audio-convert").convert(req.body);return media.put(req.crmUser,req.query.phone,"audio/ogg",data);}return media.put(req.crmUser,req.query.phone,mime,req.body);}));
+ app.post("/crm/api/media/send",auth,write,safe(req=>sendMedia(req.crmUser,req.body?.phone,req.body?.id,req.body?.caption)));
+ app.get("/crm/api/media/:id",auth,(req,res)=>{try{const f=media.get(req.crmUser,req.params.id);res.set("Content-Security-Policy","default-src 'none'; sandbox");res.set("Cross-Origin-Resource-Policy","same-origin");res.type(f.mime);if(req.query.download==="1"||f.mime==="application/pdf")res.attachment(f.mime==="audio/ogg"?"audio.ogg":f.mime==="audio/mpeg"?"audio.mp3":f.mime==="application/pdf"?"documento.pdf":f.mime==="image/png"?"imagen.png":"imagen.jpg");res.sendFile(f.file);}catch{return res.sendStatus(404);}});
  app.post("/crm/api/assign",auth,write,safe(req=>{store.assign(req.crmUser,req.body?.phone,req.body?.target);return {ok:true};}));
  app.post("/crm/api/first-contact",auth,write,safe(req=>first(req.crmUser,req.body)));
  app.post("/crm/api/reply",auth,write,safe(req=>reply(req.crmUser,req.body?.phone,req.body?.body)));

@@ -27,6 +27,11 @@ try { salesDb = sales.openStore(); sales.register(app, salesDb); } catch (e) { c
 let crm;
 if (salesDb) { try { crm = require("./crm-store").init(salesDb); require("./crm-routes").register(app, salesDb, crm); } catch (e) { console.error("CRM no disponible"); } }
 
+let receiveMedia;
+if (crm && process.env.CRM_MEDIA_ENABLED === "true") {
+ try { receiveMedia = require("./crm-media-receive").createReceiver(salesDb, require("./crm-media-store").initMedia(salesDb)); } catch (e) { console.error("Recepción multimedia no disponible"); }
+}
+
 app.get("/", (req, res) => {
   res.send("WhatsApp Meta Integration - Centros Educativos OK");
 });
@@ -125,7 +130,7 @@ function verificarFirmaMeta(req) {
 }
 
 // Recepción segura de eventos de WhatsApp
-app.post("/webhook", (req, res) => {
+app.post("/webhook", async (req, res) => {
   if (!verificarFirmaMeta(req)) {
     console.warn("Webhook rechazado: firma inválida");
     return res.sendStatus(403);
@@ -150,6 +155,7 @@ app.post("/webhook", (req, res) => {
               const body = m.text?.body || m.button?.text || m.interactive?.button_reply?.title || "[Mensaje no textual: " + String(m.type || "desconocido") + "]";
               const stamp = Number(m.timestamp) * 1000;
               crm.recordIncoming(m.from, m.id, body, Number.isFinite(stamp) && stamp > 0 && stamp < 8640000000000000 ? new Date(stamp).toISOString() : new Date().toISOString());
+              if (receiveMedia && ["image","document","audio"].includes(m.type)) await receiveMedia(m.from,m);
             }
           } catch (e) { console.error("Error registrando mensaje CRM"); return res.sendStatus(503); }
         }

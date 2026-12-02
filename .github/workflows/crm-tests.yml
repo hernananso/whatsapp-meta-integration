@@ -1,7 +1,7 @@
 name: CRM tests
 on:
   push:
-    branches: [asesoramiento-multiusuario, crm-sesiones, crm-consultas, crm-fichas-comerciales]
+    branches: [asesoramiento-multiusuario, crm-sesiones, crm-consultas, crm-fichas-comerciales, crm-multimedia]
 permissions:
   contents: read
 jobs:
@@ -13,5 +13,5 @@ jobs:
         with:
           node-version: '24'
       - run: for f in *.js; do node --check "$f" || exit 1; done
-      - run: npm install --ignore-scripts
-      - run: node --test crm.test.js sales-panel.test.js crm-http.test.js crm-profiles.test.js
+      - run: npm install
+      - run: node --test crm.test.js sales-panel.test.js crm-http.test.js crm-profiles.test.js crm-media.test.js
