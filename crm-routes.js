@@ -47,7 +47,8 @@ function register(app,db,store,env=process.env){
    if(!["director","supervisor"].includes(req.crmUser.role))return res.sendStatus(403);
    const counts=db.prepare("SELECT owner,COUNT(*) AS total FROM crm_conversations GROUP BY owner").all();
    const replies=db.prepare("SELECT actor,COUNT(*) AS total FROM crm_messages WHERE direction='out' AND date(created,'-3 hours')=date('now','-3 hours') GROUP BY actor").all();
-   res.json({unassigned:counts.find(x=>x.owner===null)?.total||0,advisors:["asesor1","asesor2"].map(id=>({id,clients:counts.find(x=>x.owner===id)?.total||0,repliesToday:replies.find(x=>x.actor===id)?.total||0}))});
+   const stages=db.prepare("SELECT c.owner,COALESCE(p.stage,'nuevo') AS stage,COUNT(*) AS total FROM crm_conversations c LEFT JOIN crm_profiles p ON p.phone=c.phone GROUP BY c.owner,COALESCE(p.stage,'nuevo')").all();
+   res.json({unassigned:counts.find(x=>x.owner===null)?.total||0,advisors:["asesor1","asesor2"].map(id=>{const clients=counts.find(x=>x.owner===id)?.total||0;const byStage=Object.fromEntries(["nuevo","seguimiento","inscripto","no_interesado","sin_respuesta"].map(stage=>[stage,stages.find(x=>x.owner===id&&x.stage===stage)?.total||0]));return {id,clients,repliesToday:replies.find(x=>x.actor===id)?.total||0,byStage,conversion:clients?Math.round(1000*byStage.inscripto/clients)/10:null};})});
  });
  app.get("/crm/api/conversations",auth,safe(req=>store.list(req.crmUser)));
  app.get("/crm/api/profile",auth,safe(req=>store.profile(req.crmUser,req.query.phone)));
