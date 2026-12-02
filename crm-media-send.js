@@ -36,6 +36,9 @@ function createMediaSender(db,store,env=process.env,request=fetch){
  check();
  const type=file.mime.startsWith("audio/")?"audio":file.mime==="application/pdf"?"document":"image";
  const media={id:uploaded.id,...(caption&&type!=="audio"?{caption}:{}),...(type==="document"?{filename}:{})};
+ const attempt=require("node:crypto").randomUUID();
+ require("./crm-send-guard").reserve(db,phone,"media",id+"\n"+caption,attempt);
+ try{
  const result=await request(base+"/messages",{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:phone,type,[type]:media}),signal:AbortSignal.timeout(15000)});
  const data=await result.json(),mid=data.messages?.[0]?.id;
  if(!result.ok||typeof mid!=="string")throw Error("Revisar resultado antes de reenviar");
@@ -44,9 +47,11 @@ function createMediaSender(db,store,env=process.env,request=fetch){
  try{
  db.prepare("INSERT OR IGNORE INTO crm_messages(id,phone,direction,body,actor,created) VALUES (?,?,'out',?,?,?)").run(mid,phone,"[Archivo: "+id+"] "+(type==="audio"?"":caption),user.id,created);
  db.prepare("UPDATE crm_conversations SET updated=? WHERE phone=?").run(created,phone);
+ require("./crm-send-guard").finish(db,attempt,"accepted");
  db.exec("COMMIT");
  }catch(e){db.exec("ROLLBACK");throw Error("Revisar resultado antes de reenviar");}
  return {status:"accepted",id:mid};
+ }catch(e){require("./crm-send-guard").finish(db,attempt,"review");throw Error("Revisar resultado antes de reenviar");}
  };
 }
 module.exports={createMediaSender};
