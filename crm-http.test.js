@@ -7,7 +7,7 @@ test("HTTP access boundaries",async()=>{
  const db=new DatabaseSync(":memory:");
  db.exec("CREATE TABLE optouts(phone TEXT PRIMARY KEY,created TEXT); CREATE TABLE contacts(phone TEXT PRIMARY KEY,consent TEXT,created TEXT,status TEXT,message_id TEXT)");
  const store=require("./crm-store").init(db);
- const env={CRM_ENABLED:"true",CRM_PASSWORD_ASESOR1:"test-password-one",CRM_PASSWORD_ASESOR2:"test-password-two",CRM_PASSWORD_DIRECTOR:"test-password-admin"};
+ const env={CRM_MEDIA_DIR:require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(),"crm-http-media-")),CRM_ENABLED:"true",CRM_PASSWORD_ASESOR1:"test-password-one",CRM_PASSWORD_ASESOR2:"test-password-two",CRM_PASSWORD_DIRECTOR:"test-password-admin"};
  const director={id:"director"},phone="5491112345678";
  store.assign(director,phone,"asesor1");store.recordIncoming(phone,"test-in","Mensaje ficticio");
  const app=express();app.use(express.json());require("./crm-routes").register(app,db,store,env);
@@ -37,5 +37,5 @@ test("HTTP access boundaries",async()=>{
  assert.equal((await get("/crm","asesor1")).status,302);
  assert.equal((await get("/crm/api/conversations","asesor2")).status,200);
  env.CRM_ENABLED="false";assert.equal((await get("/crm","director")).status,503);
- }finally{await new Promise(r=>server.close(r));db.close();}
+ }finally{await new Promise(r=>server.close(r));db.close();require("node:fs").rmSync(env.CRM_MEDIA_DIR,{recursive:true,force:true});}
 });
