@@ -155,7 +155,7 @@ app.post("/webhook", async (req, res) => {
               const body = m.text?.body || m.button?.text || m.interactive?.button_reply?.title || "[Mensaje no textual: " + String(m.type || "desconocido") + "]";
               const stamp = Number(m.timestamp) * 1000;
               crm.recordIncoming(m.from, m.id, body, Number.isFinite(stamp) && stamp > 0 && stamp < 8640000000000000 ? new Date(stamp).toISOString() : new Date().toISOString());
-              if (receiveMedia && ["image","document"].includes(m.type)) await receiveMedia(m.from,m);
+              if (receiveMedia && ["image","document","audio"].includes(m.type)) await receiveMedia(m.from,m);
             }
           } catch (e) { console.error("Error registrando mensaje CRM"); return res.sendStatus(503); }
         }
