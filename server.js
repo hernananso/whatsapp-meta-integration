@@ -27,6 +27,8 @@ try { salesDb = sales.openStore(); sales.register(app, salesDb); } catch (e) { c
 let crm;
 if (salesDb) { try { crm = require("./crm-store").init(salesDb); require("./crm-routes").register(app, salesDb, crm); } catch (e) { console.error("CRM no disponible"); } }
 
+let delivery;
+if(crm){delivery=require("./crm-delivery").init(salesDb);}
 let receiveMedia;
 if (crm && process.env.CRM_MEDIA_ENABLED === "true") {
  try { receiveMedia = require("./crm-media-receive").createReceiver(salesDb, require("./crm-media-store").initMedia(salesDb)); } catch (e) { console.error("Recepción multimedia no disponible"); }
@@ -161,6 +163,7 @@ app.post("/webhook", async (req, res) => {
         }
         const mensajes = cambio.value?.messages || [];
         const estados = cambio.value?.statuses || [];
+        if(delivery && String(cambio.value?.metadata?.phone_number_id)==="1532349986636523"){try{for(const status of estados)delivery.record(status);}catch(e){console.error("Error registrando entrega CRM");return res.sendStatus(503);}}
 
         console.log(
           "Evento WhatsApp verificado",
