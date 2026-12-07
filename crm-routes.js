@@ -8,6 +8,7 @@ function register(app,db,store,env=process.env){
  const reply=createReply(db,env);
  const media=require("./crm-media-store").initMedia(db,env.CRM_MEDIA_DIR||"/var/data/crm-media");
  const sendMedia=require("./crm-media-send").createMediaSender(db,media,env);
+ const resume=require("./crm-resume").createResume(db,env);
  const first=require("./crm-first-contact").createFirstContact(db,env);
  const origin="https://whatsapp-meta-integration-lzm9.onrender.com";
  const crypto=require("node:crypto");
@@ -44,9 +45,9 @@ function register(app,db,store,env=process.env){
  sessions.delete(token(req));res.clearCookie("crm_session",{httpOnly:true,secure:true,sameSite:"strict",path:"/crm"});res.json({ok:true});
  });
  function write(req,res,next){if(req.get("origin")!==origin||!req.is("application/json"))return res.sendStatus(403);next();}
- function safe(fn){return async(req,res)=>{try{res.json(await fn(req));}catch(e){const allowed=["Forbidden","Acceso denegado","Mensaje inválido","Contacto excluido","Ventana de atención cerrada","Envíos suspendidos","API no configurada","Revisar resultado antes de reenviar","Plantilla no configurada","Teléfono o consentimiento inválido","Contacto ya registrado","Conversación existente: solicitar asignación","Respuesta rápida inválida","Respuesta rápida modificada: actualizar","Seguimiento inválido","Seguimiento modificado: actualizar","Ficha inválida","Ficha modificada: actualizar antes de guardar"];res.status(allowed.includes(e.message)?400:500).json({error:allowed.includes(e.message)?e.message:"Operación no disponible"});}}}
+ function safe(fn){return async(req,res)=>{try{res.json(await fn(req));}catch(e){const allowed=["Forbidden","Acceso denegado","Mensaje inválido","Contacto excluido","Ventana de atención cerrada","Envíos suspendidos","API no configurada","Revisar resultado antes de reenviar","Plantilla no configurada","Ventana abierta: enviá una respuesta normal","Seguimiento ya intentado hoy","Teléfono o consentimiento inválido","Contacto ya registrado","Conversación existente: solicitar asignación","Respuesta rápida inválida","Respuesta rápida modificada: actualizar","Seguimiento inválido","Seguimiento modificado: actualizar","Ficha inválida","Ficha modificada: actualizar antes de guardar"];res.status(allowed.includes(e.message)?400:500).json({error:allowed.includes(e.message)?e.message:"Operación no disponible"});}}}
  app.get("/crm",auth,(req,res)=>{res.set("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");res.sendFile(path.join(__dirname,"crm-ui.html"));});
- app.get("/crm/api/me",auth,safe(req=>({...req.crmUser,replyEnabled:env.CRM_REPLY_ENABLED==="true",mediaEnabled:env.CRM_MEDIA_ENABLED==="true"})));
+ app.get("/crm/api/me",auth,safe(req=>({...req.crmUser,resumeEnabled:!!env.CRM_RESUME_TEMPLATE&&env.CRM_FIRST_CONTACT_ENABLED==="true"&&env.CRM_REPLY_ENABLED==="true"&&env.SALES_PANEL_ENABLED==="true",replyEnabled:env.CRM_REPLY_ENABLED==="true",mediaEnabled:env.CRM_MEDIA_ENABLED==="true"})));
  app.get("/crm/api/stats",auth,(req,res)=>{
    if(!["director","supervisor"].includes(req.crmUser.role))return res.sendStatus(403);
    res.json(require("./crm-stats").calculate(db,store,req.crmUser));
@@ -66,6 +67,7 @@ function register(app,db,store,env=process.env){
  app.get("/crm/media/view/:id",auth,(req,res)=>{try{const f=media.get(req.crmUser,req.params.id);if(!["image/jpeg","image/png"].includes(f.mime))return res.sendStatus(404);const url="/crm/api/media/"+encodeURIComponent(f.id);res.set("Content-Security-Policy","default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");res.type("html").send('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Visor de imagen</title><style>body{margin:0;background:#111;color:white;font:16px system-ui;display:grid;grid-template-rows:auto 1fr;height:100dvh}header{padding:12px;text-align:right}a{color:white}main{min-height:0;display:grid;place-items:center;padding:12px;box-sizing:border-box}img{max-width:100%;max-height:100%;object-fit:contain;min-height:0}</style><header><a href="'+url+'?download=1">Descargar imagen</a></header><main><img src="'+url+'" alt="Imagen adjunta"></main></html>');}catch{return res.sendStatus(404);}});
  app.get("/crm/api/media/:id",auth,(req,res)=>{try{const f=media.get(req.crmUser,req.params.id);res.set("Content-Security-Policy","default-src 'none'; sandbox");res.set("Cross-Origin-Resource-Policy","same-origin");res.type(f.mime);if(req.query.download==="1")res.attachment(f.mime==="audio/ogg"?"audio.ogg":f.mime==="audio/mpeg"?"audio.mp3":f.mime==="application/pdf"?"documento.pdf":f.mime==="image/png"?"imagen.png":"imagen.jpg");if(req.query.download!=="1")res.set("Content-Disposition","inline");res.sendFile(f.file);}catch{return res.sendStatus(404);}});
  app.post("/crm/api/assign",auth,write,safe(req=>{store.assign(req.crmUser,req.body?.phone,req.body?.target);return {ok:true};}));
+ app.post("/crm/api/resume",auth,write,safe(req=>resume(req.crmUser,req.body)));
  app.post("/crm/api/first-contact",auth,write,safe(req=>first(req.crmUser,req.body)));
  app.post("/crm/api/reply",auth,write,safe(req=>reply(req.crmUser,req.body?.phone,req.body?.body)));
 }
