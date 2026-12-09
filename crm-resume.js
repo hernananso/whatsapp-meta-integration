@@ -10,6 +10,7 @@ function createResume(db,env=process.env,request=fetch){
  const c=db.prepare("SELECT owner FROM crm_conversations WHERE phone=?").get(phone);
  if(!c?.owner||!canView(user,c.owner))throw Error("Acceso denegado");
  if(db.prepare("SELECT 1 FROM optouts WHERE phone=?").get(phone))throw Error("Contacto excluido");
+ if(db.prepare("SELECT 1 FROM sqlite_master WHERE type=\'table\' AND name=\'crm_imported\'").get()&&db.prepare("SELECT 1 FROM crm_imported WHERE phone=?").get(phone)&&!db.prepare("SELECT 1 FROM crm_messages WHERE phone=?").get(phone))throw Error("Conversación existente: solicitar asignación");
  const template=env.CRM_RESUME_TEMPLATE;
  if(!template||!env.WHATSAPP_ACCESS_TOKEN)throw Error("Plantilla no configurada");
  const last=db.prepare("SELECT MAX(created) AS stamp FROM crm_messages WHERE phone=? AND direction='in'").get(phone).stamp;

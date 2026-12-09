@@ -15,10 +15,11 @@ function createFirstContact(db,env=process.env,request=fetch){
  if(db.prepare("SELECT 1 FROM optouts WHERE phone=?").get(phone))throw Error("Contacto excluido");
  if(db.prepare("SELECT 1 FROM contacts WHERE phone=?").get(phone))throw Error("Contacto ya registrado");
  const existing=db.prepare("SELECT owner FROM crm_conversations WHERE phone=?").get(phone);
- if(existing)throw Error("Conversación existente: solicitar asignación");
+ if(existing&&(input.imported!==true||existing.owner!==user.id||!db.prepare("SELECT 1 FROM crm_imported WHERE phone=?").get(phone)||db.prepare("SELECT 1 FROM crm_messages WHERE phone=?").get(phone)))throw Error("Conversación existente: solicitar asignación");
+ if(!existing&&input.imported===true)throw Error("Acceso denegado");
  db.prepare("INSERT INTO contacts VALUES (?,?,?,?,NULL)").run(phone,proof,created,"pending");
- db.prepare("INSERT INTO crm_conversations(phone,owner,updated) VALUES (?,?,?)").run(phone,user.id,created);
- db.prepare("INSERT INTO crm_assignments(phone,previous_owner,new_owner,actor,created) VALUES (?,NULL,?,?,?)").run(phone,user.id,user.id,created);
+ if(!existing){db.prepare("INSERT INTO crm_conversations(phone,owner,updated) VALUES (?,?,?)").run(phone,user.id,created);
+ db.prepare("INSERT INTO crm_assignments(phone,previous_owner,new_owner,actor,created) VALUES (?,NULL,?,?,?)").run(phone,user.id,user.id,created);}
  db.exec("COMMIT");
  }catch(e){db.exec("ROLLBACK");throw e;}
  try{
