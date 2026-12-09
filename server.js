@@ -27,6 +27,7 @@ try { salesDb = sales.openStore(); sales.register(app, salesDb); } catch (e) { c
 let crm;
 if (salesDb) { try { crm = require("./crm-store").init(salesDb); require("./crm-routes").register(app, salesDb, crm); } catch (e) { console.error("CRM no disponible"); } }
 
+let welcome;if(crm)welcome=require('./crm-welcome').init(salesDb);
 let delivery;
 if(crm){delivery=require("./crm-delivery").init(salesDb);}
 let receiveMedia;
@@ -169,7 +170,9 @@ app.post("/webhook", async (req, res) => {
               if (!/^549\d{10}$/.test(String(m.from))) continue;
               const body = m.text?.body || m.button?.text || m.interactive?.button_reply?.title || "[Mensaje no textual: " + String(m.type || "desconocido") + "]";
               const stamp = Number(m.timestamp) * 1000;
+              const fresh=!salesDb.prepare("SELECT 1 FROM crm_conversations WHERE phone=?").get(m.from);
               crm.recordIncoming(m.from, m.id, body, Number.isFinite(stamp) && stamp > 0 && stamp < 8640000000000000 ? new Date(stamp).toISOString() : new Date().toISOString());
+              if(fresh&&welcome&&String(entrada.id)==="1108334868507254"){const contact=(cambio.value.contacts||[]).find(x=>x.wa_id===m.from);await welcome(m.from,contact?.profile?.name,body,stamp).catch(()=>console.error("Bienvenida automática no confirmada"));}
               if (receiveMedia && ["image","document","audio"].includes(m.type)) await receiveMedia(m.from,m);
             }
           } catch (e) { console.error("Error registrando mensaje CRM"); return res.sendStatus(503); }
