@@ -23,9 +23,9 @@ function init(db,env=process.env){
  if(!require("./crm-access").profiles[user?.id]||!Array.isArray(rows)||rows.length>500||!rows.length)throw Error("Importación inválida");
  const seen=new Set(),result=[];if(commit)db.exec("BEGIN IMMEDIATE");
  try{for(const [i,row] of rows.entries()){const x={};let valid=true;for(const [key,max] of Object.entries({phone:40,name:150,course:150,email:254,locality:150,lead_date:80})){if(typeof row?.[key]!=="string"||row[key].length>max){valid=false;break;}x[key]=row[key].trim();}
- let n=(x.phone||"").replace(/[ +()-]/g,"");if(/^54\d{10}$/.test(n))n="549"+n.slice(2);const phone=require("./sales-panel").normalize(n);let status="nuevo";
- if(!valid||!phone||!x.name||!x.course||!Number.isFinite(Date.parse(x.lead_date)))status="inválido";else if(seen.has(phone)||db.prepare("SELECT 1 FROM crm_conversations WHERE phone=?").get(phone))status="duplicado";
- if(phone)seen.add(phone);result.push({row:i+1,phone:phone||"",name:x.name||"",course:x.course||"",status});
+ let n=(x.phone||"").replace(/[ +()-]/g,"");if(/^54\d{10}$/.test(n))n="549"+n.slice(2);const phone=require("./sales-panel").normalize(n);let status="nuevo",reason="";
+ if(!valid||!phone||!x.name||!x.course||!Number.isFinite(Date.parse(x.lead_date))){status="inválido";reason=!valid?"Campo demasiado largo o inválido":!phone?"Teléfono con formato o cantidad de dígitos inválidos":!x.name?"Falta nombre":!x.course?"Falta curso":"Fecha inválida";}else if(seen.has(phone)||db.prepare("SELECT 1 FROM crm_conversations WHERE phone=?").get(phone))status="duplicado";
+ if(phone)seen.add(phone);result.push({row:i+1,phone:phone||"",name:x.name||"",course:x.course||"",status,reason});
  if(commit&&status==="nuevo"){ensure(phone);setOwner(phone,"asesor1",user.id);db.prepare("INSERT INTO crm_profiles(phone,name,course,edited_by,edited_at) VALUES (?,?,?,?,?)").run(phone,x.name,x.course,user.id,now());db.prepare("INSERT INTO crm_imported VALUES (?,?,?,?,?,?)").run(phone,x.email,x.locality,new Date(x.lead_date).toISOString(),"Formulario Meta",user.id);}}
  if(commit)db.exec("COMMIT");return result;}catch(e){if(commit)db.exec("ROLLBACK");throw e;}
  }
