@@ -11,7 +11,7 @@ function calculate(db,store,user,now=new Date()){
  for(const m of rows){
  if(m.phone!==phone){phone=m.phone;pending=null;}
  if(m.direction==="in"){if(pending===null)pending=Date.parse(m.created);continue;}
- if(m.status==="failed")continue;
+ if(m.status==="failed"||m.actor==="Bienvenida automática")continue;
  const a=map.get(m.actor);
  if(a&&day(m.created)===today){a.repliesToday++;if(pending!==null){answered.get(a.id).add(phone);a.responseSamples++;sums.set(a.id,sums.get(a.id)+Math.max(0,Date.parse(m.created)-pending)/60000);}}
  pending=null;
