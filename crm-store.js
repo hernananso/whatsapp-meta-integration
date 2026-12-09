@@ -10,7 +10,7 @@ function init(db,env=process.env){
  const now=()=>new Date().toISOString();
  function ensure(phone){if(typeof phone!=="string"||!/^549\d{10}$/.test(phone))throw Error("Invalid phone");db.prepare("INSERT OR IGNORE INTO crm_conversations(phone,updated) VALUES (?,?)").run(phone,now());}
  function setOwner(phone,target,actor){db.prepare("UPDATE crm_conversations SET owner=?,updated=? WHERE phone=?").run(target,now(),phone);db.prepare("INSERT INTO crm_assignments(phone,previous_owner,new_owner,actor,created) VALUES (?,NULL,?,?,?)").run(phone,target,actor,now());}
- function autoAssign(phone){if(env.CRM_AUTO_ASSIGN_ENABLED!=="true")return;const c=db.prepare("SELECT owner FROM crm_conversations WHERE phone=?").get(phone);if(c.owner)return;const last=db.prepare("SELECT new_owner FROM crm_assignments WHERE actor='Asignación automática' ORDER BY id DESC LIMIT 1").get();setOwner(phone,last?.new_owner==="asesor1"?"asesor2":"asesor1","Asignación automática");}
+ function autoAssign(phone){if(env.CRM_AUTO_ASSIGN_ENABLED!=="true")return;const c=db.prepare("SELECT owner FROM crm_conversations WHERE phone=?").get(phone);if(c.owner)return;const last=db.prepare("SELECT new_owner FROM crm_assignments WHERE actor='Asignación automática' ORDER BY id DESC LIMIT 1").get();const active=env.CRM_AUTO_ASSIGN_ADVISORS==="asesor1,asesor2"?["asesor1","asesor2"]:["asesor1"];const next=active[(active.indexOf(last?.new_owner)+1)%active.length];setOwner(phone,next,"Asignación automática");}
  function addExisting(user,input){
  const {profiles}=require("./crm-access");if(profiles[user?.id]?.role!=="advisor")throw Error("Forbidden");
  const phone=require("./sales-panel").normalize(input?.phone),name=input?.name,course=input?.course;
