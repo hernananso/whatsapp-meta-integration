@@ -7,6 +7,7 @@ function init(db,env=process.env){
  db.exec("CREATE TABLE IF NOT EXISTS crm_attention_closed(phone TEXT NOT NULL REFERENCES crm_conversations(phone),message_id TEXT NOT NULL REFERENCES crm_messages(id),actor TEXT NOT NULL,created TEXT NOT NULL,PRIMARY KEY(phone,message_id))");
  db.exec("CREATE TABLE IF NOT EXISTS crm_followups(phone TEXT PRIMARY KEY REFERENCES crm_conversations(phone), due TEXT NOT NULL, reason TEXT NOT NULL, actor TEXT NOT NULL, revision INTEGER NOT NULL)");
  require("./crm-delivery").init(db);
+ db.exec("CREATE TABLE IF NOT EXISTS crm_imported(phone TEXT PRIMARY KEY REFERENCES crm_conversations(phone),email TEXT NOT NULL,locality TEXT NOT NULL,lead_date TEXT NOT NULL,source TEXT NOT NULL,actor TEXT NOT NULL)");
  const now=()=>new Date().toISOString();
  function ensure(phone){if(typeof phone!=="string"||!/^549\d{10}$/.test(phone))throw Error("Invalid phone");db.prepare("INSERT OR IGNORE INTO crm_conversations(phone,updated) VALUES (?,?)").run(phone,now());}
  function setOwner(phone,target,actor){db.prepare("UPDATE crm_conversations SET owner=?,updated=? WHERE phone=?").run(target,now(),phone);db.prepare("INSERT INTO crm_assignments(phone,previous_owner,new_owner,actor,created) VALUES (?,NULL,?,?,?)").run(phone,target,actor,now());}
@@ -18,6 +19,16 @@ function init(db,env=process.env){
  db.exec("BEGIN IMMEDIATE");try{ensure(phone);const c=db.prepare("SELECT owner FROM crm_conversations WHERE phone=?").get(phone);if(c.owner&&c.owner!==user.id)throw Error("Contacto asignado a otro asesor");if(!c.owner)setOwner(phone,user.id,user.id);
  db.prepare("INSERT OR IGNORE INTO crm_profiles(phone,name,course,edited_by,edited_at) VALUES (?,?,?,?,?)").run(phone,name.trim(),course.trim(),user.id,now());db.exec("COMMIT");return {phone};}catch(e){db.exec("ROLLBACK");throw e;}
  }
+ function importContacts(user,rows,commit=false){
+ if(!require("./crm-access").profiles[user?.id]||!Array.isArray(rows)||rows.length>500||!rows.length)throw Error("Importación inválida");
+ const seen=new Set(),result=[];if(commit)db.exec("BEGIN IMMEDIATE");
+ try{for(const [i,row] of rows.entries()){const x={};let valid=true;for(const [key,max] of Object.entries({phone:40,name:150,course:150,email:254,locality:150,lead_date:80})){if(typeof row?.[key]!=="string"||row[key].length>max){valid=false;break;}x[key]=row[key].trim();}
+ let n=(x.phone||"").replace(/[ +()-]/g,"");if(/^54\d{10}$/.test(n))n="549"+n.slice(2);const phone=require("./sales-panel").normalize(n);let status="nuevo";
+ if(!valid||!phone||!x.name||!x.course||!Number.isFinite(Date.parse(x.lead_date)))status="inválido";else if(seen.has(phone)||db.prepare("SELECT 1 FROM crm_conversations WHERE phone=?").get(phone))status="duplicado";
+ if(phone)seen.add(phone);result.push({row:i+1,phone:phone||"",name:x.name||"",course:x.course||"",status});
+ if(commit&&status==="nuevo"){ensure(phone);setOwner(phone,"asesor1",user.id);db.prepare("INSERT INTO crm_profiles(phone,name,course,edited_by,edited_at) VALUES (?,?,?,?,?)").run(phone,x.name,x.course,user.id,now());db.prepare("INSERT INTO crm_imported VALUES (?,?,?,?,?,?)").run(phone,x.email,x.locality,new Date(x.lead_date).toISOString(),"Formulario Meta",user.id);}}
+ if(commit)db.exec("COMMIT");return result;}catch(e){if(commit)db.exec("ROLLBACK");throw e;}
+ }
  function assign(user,phone,target){
  if(!canAssign(user,target))throw Error("Forbidden");
  db.exec("BEGIN IMMEDIATE");
@@ -26,7 +37,7 @@ function init(db,env=process.env){
  db.exec("COMMIT");}catch(e){db.exec("ROLLBACK");throw e;}
  }
  function baseList(user){if(canView(user,null))return db.prepare("SELECT c.*,COALESCE(p.name,'') AS name,COALESCE(p.course,'') AS course,COALESCE(p.stage,'nuevo') AS stage FROM crm_conversations c LEFT JOIN crm_profiles p ON p.phone=c.phone ORDER BY c.updated DESC").all();if(!user||!canView(user,user.id))throw Error("Forbidden");return db.prepare("SELECT c.*,COALESCE(p.name,'') AS name,COALESCE(p.course,'') AS course,COALESCE(p.stage,'nuevo') AS stage FROM crm_conversations c LEFT JOIN crm_profiles p ON p.phone=c.phone WHERE c.owner=? ORDER BY c.updated DESC").all(user.id);}
- function list(user){return baseList(user).map(c=>({...c,...attention(c.phone),followup:followup(c.phone),unread:db.prepare("SELECT COUNT(*) AS n FROM crm_messages m WHERE m.phone=? AND m.direction='in' AND NOT EXISTS(SELECT 1 FROM crm_read_messages r WHERE r.user_id=? AND r.message_id=m.id)").get(c.phone,user.id).n}));}
+ function list(user){return baseList(user).map(c=>({...c,...attention(c.phone),uncontacted:!!db.prepare("SELECT 1 FROM crm_imported i WHERE i.phone=? AND NOT EXISTS(SELECT 1 FROM crm_messages m WHERE m.phone=i.phone AND m.direction='out' AND NOT EXISTS(SELECT 1 FROM crm_delivery d WHERE d.id=m.id AND d.status='failed'))").get(c.phone),followup:followup(c.phone),unread:db.prepare("SELECT COUNT(*) AS n FROM crm_messages m WHERE m.phone=? AND m.direction='in' AND NOT EXISTS(SELECT 1 FROM crm_read_messages r WHERE r.user_id=? AND r.message_id=m.id)").get(c.phone,user.id).n}));}
  function attention(phone){
  const row=db.prepare("SELECT MIN(m.created) AS pending_since FROM crm_messages m WHERE m.phone=? AND m.direction='in' AND NOT EXISTS(SELECT 1 FROM crm_attention_closed a WHERE a.phone=m.phone AND a.message_id=m.id) AND m.created>COALESCE((SELECT MAX(o.created) FROM crm_messages o WHERE o.phone=m.phone AND o.direction='out' AND NOT EXISTS(SELECT 1 FROM crm_delivery d WHERE d.id=o.id AND d.status='failed')),'')").get(phone);
  const since=row.pending_since;
@@ -68,7 +79,7 @@ function init(db,env=process.env){
  function profile(user,phone){
  const c=db.prepare("SELECT owner FROM crm_conversations WHERE phone=?").get(phone);
  if(!c||!canView(user,c.owner))throw Error("Forbidden");
- return db.prepare("SELECT * FROM crm_profiles WHERE phone=?").get(phone)||{phone,name:"",course:"",stage:"nuevo",notes:"",revision:0};
+ return {...(db.prepare("SELECT * FROM crm_profiles WHERE phone=?").get(phone)||{phone,name:"",course:"",stage:"nuevo",notes:"",revision:0}),...(db.prepare("SELECT email,locality,lead_date,source FROM crm_imported WHERE phone=?").get(phone)||{})};
  }
  function saveProfile(user,phone,input){
  const old=profile(user,phone);
@@ -83,6 +94,6 @@ function init(db,env=process.env){
  db.prepare("INSERT INTO crm_profiles(phone,name,course,stage,notes,edited_by,edited_at,revision) VALUES (?,?,?,?,?,?,?,1) ON CONFLICT(phone) DO UPDATE SET name=excluded.name,course=excluded.course,stage=excluded.stage,notes=excluded.notes,edited_by=excluded.edited_by,edited_at=excluded.edited_at,revision=crm_profiles.revision+1").run(phone,fields.name,fields.course,input.stage,fields.notes,user.id,now());
  return profile(user,phone);
  }
- return {assign,addExisting,list,saveFollowup,markAttended,markRead,history,recordIncoming,recordEcho,profile,saveProfile};
+ return {assign,addExisting,importContacts,list,saveFollowup,markAttended,markRead,history,recordIncoming,recordEcho,profile,saveProfile};
 }
 module.exports={init};
