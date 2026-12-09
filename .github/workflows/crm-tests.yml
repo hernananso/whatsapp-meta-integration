@@ -1,7 +1,7 @@
 name: CRM tests
 on:
   push:
-    branches: [asesoramiento-multiusuario, crm-sesiones, crm-consultas, crm-fichas-comerciales, crm-multimedia, crm-media-optout-fix, crm-audio-playback-fix, crm-media-resend, crm-delivery-status, crm-audio-format-fix, crm-media-preview, crm-image-center, crm-unread, crm-notification-sound, crm-attention, crm-whatsapp-echoes, crm-sound-default, crm-manual-attention, crm-quick-replies, crm-quick-send, crm-external-media, crm-advisor-stats, crm-stats-dashboard, crm-followups, crm-followup-agenda, crm-final-hardening, crm-template-preview, crm-resume-contact]
+    branches: [asesoramiento-multiusuario, crm-sesiones, crm-consultas, crm-fichas-comerciales, crm-multimedia, crm-media-optout-fix, crm-audio-playback-fix, crm-media-resend, crm-delivery-status, crm-audio-format-fix, crm-media-preview, crm-image-center, crm-unread, crm-notification-sound, crm-attention, crm-whatsapp-echoes, crm-sound-default, crm-manual-attention, crm-quick-replies, crm-quick-send, crm-external-media, crm-advisor-stats, crm-stats-dashboard, crm-followups, crm-followup-agenda, crm-final-hardening, crm-template-preview, crm-resume-contact, crm-auto-assignment]
 permissions:
   contents: read
 jobs:
