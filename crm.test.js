@@ -70,3 +70,29 @@ test("automatic assignment and manual existing contact preserve ownership",()=>{
 test("automatic assignment defaults to advisor one only",()=>{const db=new (require("node:sqlite").DatabaseSync)(":memory:");try{const s=init(db,{CRM_AUTO_ASSIGN_ENABLED:"true"});s.recordIncoming("5491112345678","a","Hola");s.recordIncoming("5491112345679","b","Hola");assert.equal(s.list({id:"asesor1"}).length,2);assert.equal(s.list({id:"asesor2"}).length,0);}finally{db.close();}});
 
 test("quick reply ownership protects institutional and other advisor replies",()=>{const db=new (require("node:sqlite").DatabaseSync)(":memory:");try{const q=require("./crm-quick-replies").init(db),a={id:"asesor1"},b={id:"asesor2"},d={id:"director"},input={course:"General",title:"Hola",body:"Bienvenido"};const institutional=q.save(d,input).id,id=q.save(a,input).id;assert.equal(q.list(b).length,2);assert.throws(()=>q.save(b,{...input,id,revision:1}),/Forbidden/);assert.throws(()=>q.remove(a,{id:institutional,revision:1}),/Forbidden/);q.save(d,{...input,id,revision:1});assert.equal(q.list(a).find(x=>x.id===id).owner,a.id);q.remove(a,{id,revision:2});assert.equal(q.list(b).length,1);}finally{db.close();}});
+
+
+test("import accepts Argentine international and local phone formats without duplicating contacts",()=>{
+ const db=new (require("node:sqlite").DatabaseSync)(":memory:");
+ try{
+  const store=init(db),user={id:"asesor1"};
+  const row=(phone,name="Prueba")=>({phone,name,course:"Extraccionista",email:"",locality:"",lead_date:"2026-12-16"});
+  const rows=[
+   row("5491112345678"),row("+54 9 11 1234-5678"),row("p:+5491112345678"),
+   row("'5491112345679"),row("p:+54\u00a09\u202f11 1234-5680"),
+   row("005491112345681"),row("541112345682"),row("1112345683"),
+   row("02931234567"),row("549111234568"),row("54911123456844"),
+   row("5.4911E+12"),row("5491112345685",""),row("5491112345685")
+  ];
+  const statuses=["nuevo","duplicado","duplicado","nuevo","nuevo","nuevo","nuevo","nuevo","nuevo","inválido","inválido","inválido","inválido","nuevo"];
+  const preview=store.importContacts(user,rows);
+  assert.deepEqual(preview.map(r=>r.status),statuses);
+  assert.equal(preview[0].phone,"5491112345678");
+  assert.equal(preview[8].phone,"5492931234567");
+  assert.equal(store.list(user).length,0);
+  assert.deepEqual(store.importContacts(user,rows,true).map(r=>r.status),statuses);
+  assert.equal(store.list(user).length,8);
+  assert.equal(store.history(user,"5491112345678").length,0);
+  assert.equal(store.importContacts(user,[row("11 1234-5678")])[0].status,"duplicado");
+ }finally{db.close();}
+});
