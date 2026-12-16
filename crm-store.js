@@ -1,5 +1,15 @@
 "use strict";
 const {canView,canAssign}=require("./crm-access");
+function normalizeImportedPhone(value){
+ if(typeof value!=="string")return null;
+ let n=value.trim().replace(/^['’]\s*/,"").replace(/^p:\s*/i,"").replace(/[\s+()-]/g,"");
+ if(/^00549\d{10}$/.test(n))n=n.slice(2);
+ if(/^0054\d{10}$/.test(n))n=n.slice(2);
+ if(n.startsWith("549"))return /^549\d{10}$/.test(n)?n:null;
+ if(/^54\d{10}$/.test(n))n="549"+n.slice(2);
+ if(/^0\d{10}$/.test(n))n=n.slice(1);
+ return /^549\d{10}$/.test(n)?n:/^\d{10}$/.test(n)?"549"+n:null;
+}
 function init(db,env=process.env){
  db.exec("PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS crm_conversations(phone TEXT PRIMARY KEY, owner TEXT CHECK(owner IN ('asesor1','asesor2')), updated TEXT NOT NULL); CREATE TABLE IF NOT EXISTS crm_messages(id TEXT PRIMARY KEY, phone TEXT NOT NULL REFERENCES crm_conversations(phone), direction TEXT NOT NULL CHECK(direction IN ('in','out')), body TEXT NOT NULL, actor TEXT, created TEXT NOT NULL); CREATE TABLE IF NOT EXISTS crm_assignments(id INTEGER PRIMARY KEY, phone TEXT NOT NULL REFERENCES crm_conversations(phone), previous_owner TEXT, new_owner TEXT NOT NULL, actor TEXT NOT NULL, created TEXT NOT NULL); CREATE INDEX IF NOT EXISTS crm_messages_phone ON crm_messages(phone,created);");
  db.exec("CREATE TABLE IF NOT EXISTS crm_profiles(phone TEXT PRIMARY KEY REFERENCES crm_conversations(phone), name TEXT NOT NULL DEFAULT '', course TEXT NOT NULL DEFAULT '', stage TEXT NOT NULL DEFAULT 'nuevo' CHECK(stage IN ('nuevo','seguimiento','inscripto','no_interesado','sin_respuesta')), notes TEXT NOT NULL DEFAULT '', edited_by TEXT NOT NULL, edited_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);");
@@ -23,9 +33,9 @@ function init(db,env=process.env){
  if(!require("./crm-access").profiles[user?.id]||!Array.isArray(rows)||rows.length>500||!rows.length)throw Error("Importación inválida");
  const seen=new Set(),result=[];if(commit)db.exec("BEGIN IMMEDIATE");
  try{for(const [i,row] of rows.entries()){const x={};let valid=true;for(const [key,max] of Object.entries({phone:40,name:150,course:150,email:254,locality:150,lead_date:80})){if(typeof row?.[key]!=="string"||row[key].length>max){valid=false;break;}x[key]=row[key].trim();}
- let n=(x.phone||"").replace(/[ +()-]/g,"");if(/^54\d{10}$/.test(n))n="549"+n.slice(2);const phone=require("./sales-panel").normalize(n);let status="nuevo",reason="";
- if(!valid||!phone||!x.name||!x.course||!Number.isFinite(Date.parse(x.lead_date))){status="inválido";reason=!valid?"Campo demasiado largo o inválido":!phone?"Teléfono con formato o cantidad de dígitos inválidos":!x.name?"Falta nombre":!x.course?"Falta curso":"Fecha inválida";}else if(seen.has(phone)||db.prepare("SELECT 1 FROM crm_conversations WHERE phone=?").get(phone))status="duplicado";
- if(phone)seen.add(phone);result.push({row:i+1,phone:phone||"",name:x.name||"",course:x.course||"",status,reason});
+ const phone=normalizeImportedPhone(x.phone);let status="nuevo",reason="";
+ if(!valid||!phone||!x.name||!x.course||!Number.isFinite(Date.parse(x.lead_date))){status="inválido";reason=!valid?"Campo demasiado largo o inválido":!phone?"Teléfono con formato o cantidad de dígitos inválidos":!x.name?"Falta nombre":!x.course?"Falta curso":"Fecha inválida";}else if(seen.has(phone)||db.prepare("SELECT 1 FROM crm_conversations WHERE phone=?").get(phone)){status="duplicado";reason="El teléfono ya está registrado o repetido en el lote";}
+ if(status==="nuevo")seen.add(phone);result.push({row:i+1,phone:phone||"",name:x.name||"",course:x.course||"",status,reason});
  if(commit&&status==="nuevo"){ensure(phone);setOwner(phone,"asesor1",user.id);db.prepare("INSERT INTO crm_profiles(phone,name,course,edited_by,edited_at) VALUES (?,?,?,?,?)").run(phone,x.name,x.course,user.id,now());db.prepare("INSERT INTO crm_imported VALUES (?,?,?,?,?,?)").run(phone,x.email,x.locality,new Date(x.lead_date).toISOString(),"Formulario Meta",user.id);}}
  if(commit)db.exec("COMMIT");return result;}catch(e){if(commit)db.exec("ROLLBACK");throw e;}
  }
